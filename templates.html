@@ -236,15 +236,26 @@
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     const camera = new THREE.PerspectiveCamera(40, 9 / 16, 0.1, 200);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.9));
-    const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.5);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.75));
+    const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.6);
     dirLight.position.set(8, 16, 12);
     dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);       // crisp contact shadows
+    dirLight.shadow.radius = 4;                    // soft edge (PCFSoft)
+    dirLight.shadow.bias = -0.0004;
+    dirLight.shadow.camera.left = -9; dirLight.shadow.camera.right = 9;
+    dirLight.shadow.camera.top = 9; dirLight.shadow.camera.bottom = -9;
+    dirLight.shadow.camera.far = 45;
     scene.add(dirLight);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.9); // restrained rim
+    rimLight.position.set(-10, 7, -9); scene.add(rimLight);
+    const fillLight = new THREE.DirectionalLight(0xffe4c7, 0.35);
+    fillLight.position.set(-7, 4, 10); scene.add(fillLight);
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const floorMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(18, 18, 0.4, 48),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.2 })
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82, metalness: 0.08 }) // matte floor: contact shadow reads, no mirror glare
     );
     floorMesh.position.y = -0.2;
     floorMesh.receiveShadow = true;
@@ -319,7 +330,8 @@
 
             const box2 = new THREE.Box3().setFromObject(model);
             model.position.y -= box2.min.y;
-            model.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+            model.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true;
+              if (c.material) c.material.envMapIntensity = 0.85; } });
             holder.add(model);
 
             if (gltf.animations && gltf.animations.length) {
@@ -344,9 +356,10 @@
           const ctx = c.getContext('2d');
           ctx.fillStyle = 'rgba(11, 15, 27, 0.92)'; ctx.strokeStyle = color; ctx.lineWidth = 8;
           ctx.beginPath(); ctx.roundRect(10, 10, c.width - 20, c.height - 20, 22); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#fff'; ctx.font = '900 42px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(String(text).slice(0, 24), c.width / 2, sub ? 58 : c.height / 2);
-          if (sub) { ctx.fillStyle = color; ctx.font = '700 28px system-ui, sans-serif'; ctx.fillText(String(sub).slice(0, 28), c.width / 2, 118); }
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          fitFont(ctx, text, 900, 42, 'system-ui, sans-serif', c.width - 56);
+          ctx.fillText(String(text), c.width / 2, sub ? 58 : c.height / 2);
+          if (sub) { ctx.fillStyle = color; fitFont(ctx, sub, 700, 28, 'system-ui, sans-serif', c.width - 56); ctx.fillText(String(sub), c.width / 2, 118); }
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
           sp.scale.set(4.2, sub ? 1.12 : 0.8, 1); sp.position.copy(TK.v3(pos));
           return sp;
@@ -479,33 +492,153 @@
       return { x: lerpN(-1, 1, easeInOutCubic(q)), lift: Math.sin(Math.PI * q), planted: false };
     }
 
+
+    // Damped spring 0->1 with a small overshoot that decays (settle, not a
+    // linear ramp). Deterministic in p, so seek/export frames agree.
+    const spring01 = (p, a, b, decay = 5.5, freq = 9) => {
+      const q = seg(p, a, b); if (q <= 0) return 0; if (q >= 1) return 1;
+      return 1 - Math.exp(-decay * q) * Math.cos(freq * q);
+    };
+    const smoother = (t) => { t = clamp01(t); return t * t * t * (t * (t * 6 - 15) + 10); };
+    // Soft elliptical contact shadow / AO pool. Alpha shrinks as a foot lifts.
+    function contactShadow(ctx, x, y, rx, ry, alpha = 0.22) {
+      ctx.save(); ctx.fillStyle = `rgba(20,16,8,${alpha})`;
+      ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(20,16,8,${alpha * 0.55})`;
+      ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, rx * 0.62), Math.max(1, ry * 0.62), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    // Material hatching clipped to a rect: core-shadow texture, one direction.
+    function hatchIn(ctx, x, y, w, h, color, S, alpha = 0.16, gap = 13, slope = 0.45) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = Math.max(1, 1.6 * S); ctx.lineCap = 'round';
+      for (let d = -h; d < w + h; d += gap * S) {
+        ctx.beginPath(); ctx.moveTo(x + d, y + h); ctx.lineTo(x + d + h * slope, y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Two-bone IK: joint from root->target with FIXED segment lengths, so
+    // knees/elbows bend instead of limbs stretching. bend=+1/-1 picks side.
+    function ikJoint(rx, ry, tx, ty, l1, l2, bend = 1) {
+      let dx = tx - rx, dy = ty - ry, d = Math.hypot(dx, dy) || 0.001;
+      const maxD = (l1 + l2) * 0.999;
+      if (d > maxD) { dx *= maxD / d; dy *= maxD / d; d = maxD; }
+      const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+      const ux = dx / d, uy = dy / d;
+      return { x: rx + ux * a - uy * h * bend, y: ry + uy * a + ux * h * bend,
+               tx: rx + dx, ty: ry + dy };
+    }
+    // Tapered limb/torso through points: width per point, round joints.
+    function tapered(ctx, pts, widths, color) {
+      ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let i = 0; i < pts.length - 1; i++) {
+        ctx.lineWidth = (widths[i] + widths[i + 1]) / 2;
+        ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]); ctx.stroke();
+        ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], widths[i] / 2, 0, Math.PI * 2); ctx.fill();
+      }
+      const last = pts[pts.length - 1];
+      ctx.beginPath(); ctx.arc(last[0], last[1], widths[widths.length - 1] / 2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    // Hand hint: palm + thumb + finger ticks; pointing extends one finger.
+    function drawHand(ctx, x, y, S, color, angle = 0, pointing = 0) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.ellipse(0, 0, 8 * S, 6.5 * S, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 3.4 * S;
+      const fingers = pointing > 0.5 ? [[16, -1]] : [[11, -5], [12, 0], [11, 5]];
+      fingers.forEach(([fx, fy]) => { ctx.beginPath(); ctx.moveTo(5 * S, fy * 0.5 * S); ctx.lineTo(fx * S, fy * S); ctx.stroke(); });
+      ctx.beginPath(); ctx.moveTo(0, 5 * S); ctx.lineTo(7 * S, 10 * S); ctx.stroke(); // thumb
+      ctx.restore();
+    }
+    // Shoe/foot with heel-to-toe roll: toe drops as the foot plants.
+    function drawFoot(ctx, x, y, S, color, dir = 1, lift = 0) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1); ctx.rotate(-lift * 0.38);
+      ctx.fillStyle = color; ctx.beginPath();
+      ctx.moveTo(-9 * S, 0); ctx.lineTo(-8 * S, -7 * S); ctx.quadraticCurveTo(2 * S, -9 * S, 10 * S, -4 * S);
+      ctx.quadraticCurveTo(19 * S, -2 * S, 19 * S, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    // Face acting: brows, nose, ears, gaze, blink, mouth shape by intent.
+    function faceActing(ctx, hx, hy, r, S, ink, pose, intent = 0) {
+      const lookX = intent * 6 * S, lookY = -intent * 2 * S;
+      ctx.save(); ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineCap = 'round';
+      [-1, 1].forEach((sd) => { // ears
+        ctx.lineWidth = 3.2 * S; ctx.beginPath();
+        ctx.arc(hx + sd * (r - 1 * S), hy + 4 * S, 6 * S, sd > 0 ? -1.1 : Math.PI - 1.1, sd > 0 ? 1.1 : Math.PI + 1.1); ctx.stroke();
+      });
+      [-14, 14].forEach((dx, i) => {
+        const raise = intent * 4 * S + (i === 0 ? pose.browAsym * 3 * S : 0);
+        ctx.lineWidth = 3.6 * S; ctx.beginPath(); // brow, angled by intent
+        ctx.moveTo(hx + (dx - 7) * S + lookX, hy - 15 * S - raise + intent * 2 * S);
+        ctx.lineTo(hx + (dx + 7) * S + lookX, hy - 16 * S - raise - intent * 2 * S); ctx.stroke();
+        if (pose.blink > 0.5) {
+          ctx.lineWidth = 3.4 * S; ctx.beginPath();
+          ctx.moveTo(hx + (dx - 6) * S + lookX, hy - 5 * S); ctx.lineTo(hx + (dx + 6) * S + lookX, hy - 5 * S); ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.ellipse(hx + dx * S + lookX, hy - 5 * S + lookY, 4.6 * S, 6 * S * (1 - pose.blink * 0.7), 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.beginPath(); ctx.arc(hx + dx * S + lookX + 1.6 * S, hy - 7 * S + lookY, 1.5 * S, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = ink;
+        }
+      });
+      ctx.lineWidth = 3 * S; ctx.beginPath(); // nose hint
+      ctx.moveTo(hx + lookX, hy + 1 * S); ctx.quadraticCurveTo(hx + (5 + intent * 3) * S + lookX, hy + 8 * S, hx + lookX, hy + 11 * S); ctx.stroke();
+      const open = pose.mouth * (0.35 + intent * 0.65);
+      ctx.lineWidth = 3.8 * S; ctx.beginPath();
+      if (open > 0.55) { ctx.ellipse(hx + lookX, hy + 20 * S, 8 * S, (3 + open * 6) * S, 0, 0, Math.PI * 2); ctx.fill(); }
+      else ctx.arc(hx + lookX, hy + 13 * S, (9 + intent * 4) * S, 0.2 * Math.PI, 0.8 * Math.PI), ctx.stroke();
+      ctx.restore();
+    }
+
     // Shared pose solver; each renderer draws it in its own style.
     function figurePose(shot, localT, p) {
       const tempo = shot.tempo || 1.6;               // steps/sec, per shot
       const phase = localT * tempo;
-      const left = gaitFoot(phase, 0), right = gaitFoot(phase, 0.5);
-      // Landing squash: a short decaying pulse each time a foot plants.
-      const landPulse = Math.exp(-(((phase % 0.5) / 0.5)) * 6);
-      const bob = -Math.abs(Math.sin(Math.PI * phase)) * 7 + landPulse * 3;
-      // Pointing: anticipation (arm pulls back) then an overshooting point.
+      const gL = gaitFoot(phase, 0), gR = gaitFoot(phase, 0.5);
+      // Walk in, then SETTLE into a planted stance to point: gait blends to
+      // fixed stance feet (no treadmill skating for the whole shot), with a
+      // damped dip as weight lands. Stance: back foot flat, front foot ahead.
+      const settle = spring01(p, 0.4, 0.64, 4.5, 7);
+      const walkAmp = 1 - clamp01(settle);
+      const blendFoot = (g, stanceX) => ({
+        x: lerpN(g.x, stanceX, clamp01(settle)),
+        lift: g.lift * walkAmp,
+        planted: settle > 0.6 || g.planted
+      });
+      const left = blendFoot(gL, -0.72), right = blendFoot(gR, 0.82);
+      const landPulse = Math.exp(-(((phase % 0.5) / 0.5)) * 6) * walkAmp;
+      const settleDip = Math.sin(clamp01(seg(p, 0.4, 0.64)) * Math.PI) * 4 * (1 - seg(p, 0.64, 0.8));
+      const bob = (-Math.abs(Math.sin(Math.PI * phase)) * 6 + landPulse * 3) * walkAmp + settleDip;
+      // Pointing: anticipation (crouch + pull back), overshoot, damped hold.
       const windup = seg(p, 0.06, 0.2) * (1 - seg(p, 0.2, 0.36));
-      const point = easeOutBack(seg(p, 0.2, 0.46), 1.5); // arrives, then holds
+      const point = spring01(p, 0.2, 0.52, 4.2, 8); // arrives, wobbles, holds
       const enterKind = shot.enter || ['slide', 'pop', 'hop'][shot.index % 3];
       const enterT = seg(p, 0, 0.16);
+      const blinkCycle = localT % 3.7;
+      const blink = blinkCycle < 0.09 ? Math.sin(blinkCycle / 0.09 * Math.PI)
+        : (blinkCycle > 3.35 && blinkCycle < 3.44) ? 0.7 : 0; // occasional double-blink
       return {
-        left, right, bob, tempo,
-        squashY: 1 - landPulse * 0.055, squashX: 1 + landPulse * 0.045,
-        lean: Math.sin(Math.PI * 2 * phase) * 0.045 + point * 0.06,
-        armSwing: (left.x - right.x) * 0.5,
-        point, windup,
-        blink: (localT % 3.7) < 0.09,
-        mouth: 0.35 + 0.65 * Math.abs(Math.sin(localT * 5.3) * 0.6 + Math.sin(localT * 9.1) * 0.4),
-        enterX: enterKind === 'slide' ? (1 - easeOutCubic(enterT)) * -90 : 0,
+        left, right, bob, tempo, settle: clamp01(settle), walkAmp,
+        squashY: 1 - landPulse * 0.05 - settleDip * 0.008, squashX: 1 + landPulse * 0.04,
+        lean: Math.sin(Math.PI * 2 * phase) * 0.04 * walkAmp + clamp01(point) * 0.07 - windup * 0.05,
+        crouch: windup * 7 + settleDip * 0.6,
+        armSwing: (gL.x - gR.x) * 0.5 * walkAmp,
+        // Follow-through: hair/hem/counter-arm lag the body by ~half a beat.
+        lag: Math.sin(Math.PI * 2 * (phase - 0.14)) * walkAmp + Math.sin(localT * 2.1 - 1.2) * 0.25,
+        hemLag: Math.sin(Math.PI * 2 * (phase - 0.22)) * walkAmp,
+        point, windup, blink,
+        browAsym: Math.sin(localT * 0.7) * 0.5,
+        mouth: 0.3 + 0.7 * Math.abs(Math.sin(localT * 5.3) * 0.6 + Math.sin(localT * 9.1) * 0.4),
+        enterX: enterKind === 'slide' ? (1 - smoother(enterT)) * -90 : 0,
         enterY: enterKind === 'hop' ? -Math.sin(Math.PI * clamp01(enterT)) * 26 : 0,
-        enterScale: enterKind === 'pop' ? 0.9 + 0.1 * easeOutCubic(enterT) : 1,
-        breath: Math.sin(localT * 1.7) * 0.5 + 0.5,          // slow breathing
-        headTilt: Math.sin(localT * 0.9) * 0.05 + point * 0.04,
-        weight: Math.sin(Math.PI * phase) * 5               // hips shift over stance foot
+        enterScale: enterKind === 'pop' ? 0.92 + 0.08 * smoother(enterT) : 1,
+        breath: Math.sin(localT * 1.7) * 0.5 + 0.5,
+        headTilt: Math.sin(localT * 0.9 - 0.5) * 0.045 + clamp01(point) * 0.05,
+        // Hips travel over the stance foot while walking, then shift onto
+        // the front foot for the point (balance, not a sine wobble).
+        weight: Math.sin(Math.PI * phase) * 5 * walkAmp + clamp01(settle) * 7
       };
     }
 
@@ -534,9 +667,17 @@
       const groundY = H * 0.68, seed = (shot.index + 1) * 17;
       const pose = figurePose(shot, localT, p);
       ctx.save();
-      // Slow push-in, different rate per shot
-      const zoom = 1 + 0.045 * easeInOutCubic(p) * (1 + (shot.index % 3) * 0.35);
-      ctx.translate(W / 2, H * 0.55); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.55);
+      // Damped push-in + slight pan toward the prop, then a real hold:
+      // smootherstep ends + spring settle, never a constant linear zoom.
+      const camP = smoother(seg(p, 0.08, 0.62));
+      const zoom = 1 + 0.05 * camP * (1 + (shot.index % 3) * 0.3);
+      ctx.translate(W / 2 - camP * 14 * S, H * 0.55); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.55);
+      // Atmospheric depth: one faded distant hill line, mostly negative space.
+      ctx.strokeStyle = blueprint ? 'rgba(147,197,253,0.20)' : 'rgba(36,48,68,0.13)';
+      ctx.lineWidth = 3 * S; ctx.beginPath();
+      ctx.moveTo(0, groundY - 120 * S);
+      ctx.quadraticCurveTo(W * 0.3, groundY - 185 * S, W * 0.55, groundY - 128 * S);
+      ctx.quadraticCurveTo(W * 0.8, groundY - 175 * S, W, groundY - 118 * S); ctx.stroke();
 
       crayonLine(ctx, [[50 * S, groundY], [W * 0.4, groundY + 3 * S], [W - 50 * S, groundY - 2 * S]], ink, 4.5 * S, S, localT, seed);
       for (let i = 0; i < 9; i++) rc.line((80 + i * 68) * S, groundY + 6 * S, (62 + i * 68) * S, groundY + 24 * S, { stroke: ink, strokeWidth: 2.4 * S, roughness: 2, seed: seed + i });
@@ -548,17 +689,26 @@
       const propType = shot.prop || 'cupboard';
       if (propType === 'cupboard') {
         const bx = W * 0.55, by = groundY - 300 * S, bw = 215 * S, bh = 300 * S;
+        contactShadow(ctx, bx + bw / 2, groundY + 8 * S, bw * 0.58, 16 * S, 0.20);
+        // Side + top planes (restrained 2.5D depth, darker core-shadow side)
+        ctx.fillStyle = blueprint ? 'rgba(13,40,80,0.85)' : 'rgba(122,74,33,0.55)';
+        ctx.beginPath(); ctx.moveTo(bx + bw, by + 14 * S); ctx.lineTo(bx + bw + 26 * S, by - 12 * S);
+        ctx.lineTo(bx + bw + 26 * S, by + bh - 26 * S); ctx.lineTo(bx + bw, by + bh); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = blueprint ? 'rgba(56,225,255,0.18)' : 'rgba(255,240,200,0.5)';
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 26 * S, by - 26 * S);
+        ctx.lineTo(bx + bw + 26 * S, by - 26 * S); ctx.lineTo(bx + bw, by); ctx.closePath(); ctx.fill();
         rc.rectangle(bx, by, bw, bh, { stroke: ink, fill: fillA, fillStyle: 'hachure', fillWeight: 3 * S, hachureGap: 11 * S, strokeWidth: 3.5 * S, roughness: 2, seed: seed + 1 });
         grainIn(ctx, bx, by, bw, bh, blueprint ? '#93c5fd' : '#7c4a21', S, seed + 3);
         rc.line(bx, by + 78 * S, bx + bw, by + 78 * S, { stroke: ink, strokeWidth: 3 * S, roughness: 1.8, seed: seed + 5 });
         // Door swings open as the character points at it (anticipation + overshoot)
-        const open = clamp01(easeOutBack(seg(p, 0.34, 0.66), 1.4));
+        const open = clamp01(spring01(p, 0.38, 0.72, 3.8, 7)); // delayed reaction: door answers the point, then settles
         const doorW = bw * 0.46 * (1 - open * 0.82), skew = open * 34 * S;
         rc.polygon([[bx + 14 * S, by + 92 * S], [bx + 14 * S + doorW, by + 92 * S - skew * 0.4],
                     [bx + 14 * S + doorW, by + bh - 14 * S + skew * 0.4], [bx + 14 * S, by + bh - 14 * S]],
           { stroke: ink, fill: accent, fillStyle: 'cross-hatch', strokeWidth: 3 * S, roughness: 1.8, seed: seed + 2 });
         if (open > 0.25) { // pillow + drifting Zzz once the door is open
-          rc.rectangle(bx + bw * 0.52, by + bh - 66 * S, bw * 0.4, 40 * S, { stroke: ink, fill: blueprint ? '#eaf4ff' : '#ffffff', fillStyle: 'solid', strokeWidth: 3 * S, roughness: 1.6, seed: seed + 6 });
+          const pilSquash = 1 - Math.sin(clamp01(seg(p, 0.55, 0.8)) * Math.PI) * 0.16;
+          rc.rectangle(bx + bw * 0.52, by + bh - 26 * S - 40 * S * pilSquash, bw * 0.4, 40 * S * pilSquash, { stroke: ink, fill: blueprint ? '#eaf4ff' : '#ffffff', fillStyle: 'solid', strokeWidth: 3 * S, roughness: 1.6, seed: seed + 6 });
           ctx.fillStyle = ink; ctx.textAlign = 'center';
           for (let i = 0; i < 3; i++) {
             const zp = ((localT * 0.35 + i / 3) % 1);
@@ -570,11 +720,20 @@
         }
       } else if (propType === 'chart') {
         const baseX = W * 0.52, vals = [120, 205, 300];
+        contactShadow(ctx, baseX + 105 * S, groundY + 8 * S, 150 * S, 14 * S, 0.16);
         vals.forEach((bh, bi) => {
           const grow = easeOutBack(seg(p, 0.14 + bi * 0.16, 0.5 + bi * 0.16), 1.6);
           const curH = Math.max(2, bh * grow) * S, bw2 = 56 * S * (1 + Math.max(0, grow - 1) * 0.7);
-          rc.rectangle(baseX + bi * 76 * S - (bw2 - 56 * S) / 2, groundY - curH, bw2, curH,
+          const bx2 = baseX + bi * 76 * S - (bw2 - 56 * S) / 2;
+          ctx.fillStyle = 'rgba(20,30,50,0.28)'; // core-shadow side face
+          ctx.beginPath(); ctx.moveTo(bx2 + bw2, groundY - curH); ctx.lineTo(bx2 + bw2 + 14 * S, groundY - curH - 12 * S);
+          ctx.lineTo(bx2 + bw2 + 14 * S, groundY - 12 * S); ctx.lineTo(bx2 + bw2, groundY); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.35)'; // lit top face
+          ctx.beginPath(); ctx.moveTo(bx2, groundY - curH); ctx.lineTo(bx2 + 14 * S, groundY - curH - 12 * S);
+          ctx.lineTo(bx2 + bw2 + 14 * S, groundY - curH - 12 * S); ctx.lineTo(bx2 + bw2, groundY - curH); ctx.closePath(); ctx.fill();
+          rc.rectangle(bx2, groundY - curH, bw2, curH,
             { stroke: ink, fill: bi === 2 ? accent : (blueprint ? '#38e1ff' : '#4aa3df'), fillStyle: 'hachure', strokeWidth: 3 * S, seed: seed + bi });
+          hatchIn(ctx, bx2 + bw2 * 0.62, groundY - curH, bw2 * 0.38, curH, ink, S, 0.14, 11);
         });
         // Trend arrow draws itself across the bar tops
         const ap = seg(p, 0.45, 0.85), ax = baseX + 20 * S, ay = groundY - 150 * S;
@@ -592,7 +751,8 @@
             { stroke: accent, strokeWidth: 5 * S, roughness: 1.8, seed: seed + 20 + i });
         }
         for (let i = 0; i < 7; i++) { // planks flex in a travelling wave
-          const px = (70 + i * 84) * S, flex = Math.sin(localT * 3.2 - i * 0.9) * 4 * S;
+          const px = (70 + i * 84) * S, nearFoot = Math.exp(-Math.pow(i - 1.6, 2) / 1.4);
+          const flex = (Math.sin(localT * 3.2 - i * 0.9) * 2 + nearFoot * (3 + pose.bob * 0.5)) * S; // weight flexes planks under the figure, delayed along the span
           rc.rectangle(px, groundY - 16 * S + flex, 76 * S, 30 * S, { stroke: ink, fill: fillA, fillStyle: 'hachure', strokeWidth: 3 * S, roughness: 2.2, seed: seed + 30 + i });
         }
         ctx.strokeStyle = blueprint ? '#38e1ff' : '#4aa3df'; ctx.lineWidth = 4 * S; ctx.lineCap = 'round';
@@ -611,47 +771,99 @@
         ctx.beginPath(); ctx.arc(W * (0.3 + 0.7 * reveal), groundY - 300 * S + Math.sin(localT * 9) * 8 * S, 9 * S, 0, Math.PI * 2); ctx.fill();
       }
 
-      // Walking stick figure: planted stance foot, arcing swing foot, knees,
-      // counter-swinging arm, pointing arm, squash on each landing.
+      // Figure with real construction: ~4.6-head proportions, offset
+      // shoulder/hip joints, IK knees/elbows (fixed segment lengths),
+      // planted stance after the walk-in, hands/feet, clothing folds.
       const cx = W * 0.3 + pose.enterX * S + pose.weight * S;
-      const hipY = groundY - 108 * S + pose.bob * S + pose.enterY * S;
-      const shoulderY = hipY - 96 * S * pose.squashY - pose.breath * 3 * S;
-      const headR = 46 * S * pose.enterScale;
-      const headX = cx + pose.lean * 120 * S, headY = shoulderY - headR - 8 * S;
+      const legLen = 124 * S, torsoLen = 102 * S;
+      const hipY = groundY - legLen * 0.94 + pose.bob * S + pose.crouch * S + pose.enterY * S;
+      const shoulderY = hipY - torsoLen * pose.squashY - pose.breath * 2.5 * S;
+      const headR = 37 * S * pose.enterScale;
+      const leanX = pose.lean * 130 * S;
+      const shX = cx + leanX, headX = shX + pose.headTilt * 60 * S + 4 * S;
+      const headY = shoulderY - headR - 10 * S;
       const limb = { stroke: ink, strokeWidth: 5 * S, roughness: 1.8, seed: seed + 10 };
-      const footL = { x: cx + pose.left.x * 36 * S, y: groundY - pose.left.lift * 30 * S + pose.enterY * S };
-      const footR = { x: cx + pose.right.x * 36 * S, y: groundY - pose.right.lift * 30 * S + pose.enterY * S };
-      const knee = (f, lift) => ({ x: (cx + f.x) / 2 + (14 + lift * 22) * S, y: (hipY + f.y) / 2 });
-      roughLimb(rc, cx, hipY, knee(footL, pose.left.lift).x, knee(footL, pose.left.lift).y, footL.x, footL.y, { ...limb, seed: seed + 11 });
-      roughLimb(rc, cx, hipY, knee(footR, pose.right.lift).x, knee(footR, pose.right.lift).y, footR.x, footR.y, { ...limb, seed: seed + 12 });
-      // Simple filled shirt: one flat crayon colour block, grain over it.
-      ctx.fillStyle = blueprint ? '#38e1ff' : '#e8930c'; ctx.globalAlpha = 0.85;
-      ctx.beginPath(); ctx.moveTo(cx - 17 * S, hipY); ctx.lineTo(headX - 15 * S, shoulderY + 6 * S);
-      ctx.lineTo(headX + 17 * S, shoulderY + 6 * S); ctx.lineTo(cx + 17 * S, hipY); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
-      grainIn(ctx, cx - 18 * S, shoulderY, 36 * S, hipY - shoulderY, '#7c2d12', S, seed + 16);
-      crayonLine(ctx, [[cx, hipY], [headX, shoulderY]], ink, 5 * S, S, localT, seed + 10);
-      const handL = { x: headX - 58 * S + pose.armSwing * 34 * S, y: shoulderY + 52 * S - Math.abs(pose.armSwing) * 20 * S };
-      roughLimb(rc, headX, shoulderY + 14 * S, (headX + handL.x) / 2 - 8 * S, (shoulderY + handL.y) / 2 + 12 * S, handL.x, handL.y, { ...limb, strokeWidth: 4.5 * S, seed: seed + 13 });
-      const swingHand = { x: headX + 56 * S - pose.armSwing * 34 * S - pose.windup * 30 * S, y: shoulderY + 50 * S + pose.windup * 16 * S };
-      const pointHand = { x: headX + 104 * S, y: shoulderY - 22 * S };
+      const footL = { x: cx + pose.left.x * 40 * S, y: groundY - pose.left.lift * 34 * S + pose.enterY * S };
+      const footR = { x: cx + pose.right.x * 40 * S, y: groundY - pose.right.lift * 34 * S + pose.enterY * S };
+      // Contact shadows tighten/darken as each foot plants.
+      contactShadow(ctx, footL.x + 6 * S, groundY + 7 * S, (30 - pose.left.lift * 10) * S, 8 * S, 0.26 - pose.left.lift * 0.13);
+      contactShadow(ctx, footR.x + 6 * S, groundY + 7 * S, (30 - pose.right.lift * 10) * S, 8 * S, 0.26 - pose.right.lift * 0.13);
+      const hipL = { x: cx - 11 * S, y: hipY }, hipR = { x: cx + 11 * S, y: hipY };
+      const kneeL = ikJoint(hipL.x, hipL.y, footL.x, footL.y - 6 * S, legLen * 0.52, legLen * 0.52, -1);
+      const kneeR = ikJoint(hipR.x, hipR.y, footR.x, footR.y - 6 * S, legLen * 0.52, legLen * 0.52, -1);
+      // Far leg slightly faded (depth), near leg full ink; trouser taper.
+      tapered(ctx, [[hipL.x, hipL.y], [kneeL.x, kneeL.y], [kneeL.tx, kneeL.ty]], [13 * S, 10 * S, 7 * S],
+        blueprint ? 'rgba(160,210,255,0.75)' : 'rgba(52,64,86,0.72)');
+      tapered(ctx, [[hipR.x, hipR.y], [kneeR.x, kneeR.y], [kneeR.tx, kneeR.ty]], [14 * S, 11 * S, 7.5 * S],
+        blueprint ? '#cfe9ff' : '#344056');
+      drawFoot(ctx, footL.x, footL.y, S, blueprint ? '#9fd0ff' : '#5b3a22', 1, pose.left.lift);
+      drawFoot(ctx, footR.x, footR.y, S, blueprint ? '#eaf4ff' : '#7c4a21', 1, pose.right.lift);
+      // Shirt: tapered torso, hem lagging the hips, folds + core shadow.
+      const hemSwing = pose.hemLag * 7 * S, hemY = hipY + 12 * S;
+      ctx.fillStyle = blueprint ? '#38e1ff' : '#e8930c'; ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(cx - 21 * S + hemSwing, hemY);
+      ctx.quadraticCurveTo(cx - 19 * S, (hipY + shoulderY) / 2, shX - 20 * S, shoulderY + 4 * S);
+      ctx.quadraticCurveTo(shX, shoulderY - 5 * S, shX + 21 * S, shoulderY + 4 * S);
+      ctx.quadraticCurveTo(cx + 20 * S, (hipY + shoulderY) / 2, cx + 22 * S + hemSwing, hemY);
+      ctx.quadraticCurveTo(cx + hemSwing, hemY + 7 * S, cx - 21 * S + hemSwing, hemY);
+      ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.save(); ctx.clip(); // fold lines + hatched core shadow on the far side
+      hatchIn(ctx, cx + 4 * S, shoulderY, 20 * S, hemY - shoulderY, '#7c2d12', S, 0.20, 10);
+      ctx.strokeStyle = 'rgba(124,45,18,0.55)'; ctx.lineWidth = 2.4 * S; ctx.lineCap = 'round';
+      [-8, 2].forEach((fx, fi) => {
+        ctx.beginPath(); ctx.moveTo(shX + fx * S, shoulderY + 26 * S);
+        ctx.quadraticCurveTo(cx + (fx + pose.lag * 3) * S, (hipY + shoulderY) / 2, cx + (fx + 2) * S + hemSwing, hemY - 4 * S); ctx.stroke();
+      });
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 3 * S; // rim light, lit edge
+      ctx.beginPath(); ctx.moveTo(shX + 20 * S, shoulderY + 6 * S);
+      ctx.quadraticCurveTo(cx + 19 * S, (hipY + shoulderY) / 2, cx + 21 * S + hemSwing, hemY - 2 * S); ctx.stroke();
+      ctx.restore();
+      grainIn(ctx, cx - 22 * S, shoulderY, 44 * S, hemY - shoulderY, '#7c2d12', S, seed + 16);
+      crayonLine(ctx, [[cx - 21 * S + hemSwing, hemY], [shX - 20 * S, shoulderY + 4 * S], [shX + 21 * S, shoulderY + 4 * S], [cx + 22 * S + hemSwing, hemY]], ink, 3.6 * S, S, localT, seed + 10);
+      // Neck + collar
+      tapered(ctx, [[shX, shoulderY + 8 * S], [headX, headY + headR - 4 * S]], [13 * S, 11 * S], blueprint ? '#eaf4ff' : '#f2c79b');
+      crayonLine(ctx, [[shX - 12 * S, shoulderY + 2 * S], [shX, shoulderY + 13 * S], [shX + 12 * S, shoulderY + 2 * S]], ink, 3.4 * S, S, localT, seed + 18);
+      // Arms from real shoulder joints, IK elbows, sleeve caps, hands.
+      const shL = { x: shX - 19 * S, y: shoulderY + 10 * S }, shR = { x: shX + 19 * S, y: shoulderY + 10 * S };
+      const handL = { x: shL.x - 34 * S + pose.armSwing * 36 * S + pose.lag * 6 * S,
+                      y: shL.y + 74 * S - Math.abs(pose.armSwing) * 16 * S };
+      const elbL = ikJoint(shL.x, shL.y, handL.x, handL.y, 46 * S, 44 * S, 1);
+      tapered(ctx, [[shL.x, shL.y], [elbL.x, elbL.y], [elbL.tx, elbL.ty]], [11 * S, 8.5 * S, 6.5 * S],
+        blueprint ? 'rgba(160,210,255,0.85)' : 'rgba(52,64,86,0.85)');
+      ctx.fillStyle = blueprint ? '#38e1ff' : '#e8930c';
+      ctx.beginPath(); ctx.arc(shL.x, shL.y, 12 * S, 0, Math.PI * 2); ctx.fill(); // sleeve cap
+      drawHand(ctx, elbL.tx, elbL.ty, S, blueprint ? '#eaf4ff' : '#f2c79b', 2.4 + pose.armSwing * 0.4, 0);
+      const swingHand = { x: shR.x + 36 * S - pose.armSwing * 36 * S - pose.windup * 34 * S,
+                          y: shR.y + 72 * S + pose.windup * 18 * S };
+      const pointHand = { x: shR.x + 88 * S, y: shR.y - 34 * S };
       const pt = clamp01(pose.point);
       const handR = { x: lerpN(swingHand.x, pointHand.x, pt), y: lerpN(swingHand.y, pointHand.y, pt) };
-      roughLimb(rc, headX, shoulderY + 14 * S, (headX + handR.x) / 2, (shoulderY + handR.y) / 2 + (1 - pt) * 18 * S, handR.x, handR.y, { ...limb, strokeWidth: 4.5 * S, seed: seed + 14 });
-      ctx.fillStyle = blueprint ? '#eaf4ff' : '#fffdf4';
+      const elbR = ikJoint(shR.x, shR.y, handR.x, handR.y, 46 * S, 44 * S, 1);
+      tapered(ctx, [[shR.x, shR.y], [elbR.x, elbR.y], [elbR.tx, elbR.ty]], [11.5 * S, 9 * S, 6.5 * S],
+        blueprint ? '#eaf4ff' : '#344056');
+      ctx.fillStyle = blueprint ? '#38e1ff' : '#e8930c';
+      ctx.beginPath(); ctx.arc(shR.x, shR.y, 12.5 * S, 0, Math.PI * 2); ctx.fill();
+      drawHand(ctx, elbR.tx, elbR.ty, S, blueprint ? '#eaf4ff' : '#f2c79b',
+        lerpN(0.8, -0.35, pt), pt);
+      // Head: lit fill, hatched core shadow, rim arc, hair with lag.
+      ctx.fillStyle = blueprint ? '#eaf4ff' : '#fff3df';
       ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.clip();
+      hatchIn(ctx, headX + headR * 0.35, headY - headR, headR * 0.75, headR * 2, '#b45309', S, 0.13, 9);
+      ctx.fillStyle = 'rgba(220,90,60,0.30)';
+      ctx.beginPath(); ctx.ellipse(headX - 19 * S, headY + 13 * S, 8 * S, 5.5 * S, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3.5 * S;
+      ctx.beginPath(); ctx.arc(headX, headY, headR - 3 * S, -0.9, 0.5); ctx.stroke(); // rim
+      ctx.restore();
       grainIn(ctx, headX - headR, headY - headR, headR * 2, headR * 2, blueprint ? '#93c5fd' : '#d6b25e', S, seed + 15);
-      crayonCircle(ctx, headX, headY, headR, ink, 4.5 * S, S, localT, seed + 15);
-      // Hair tuft + cheek: small acting details, drawn not decorated.
-      crayonLine(ctx, [[headX - 14 * S, headY - headR + 6 * S], [headX - 4 * S, headY - headR - 12 * S], [headX + 8 * S, headY - headR + 4 * S]], ink, 4 * S, S, localT, seed + 17);
-      ctx.fillStyle = 'rgba(220,90,60,0.35)';
-      ctx.beginPath(); ctx.ellipse(headX - 24 * S, headY + 14 * S, 9 * S, 6 * S, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#16213a'; ctx.fillStyle = '#16213a'; ctx.lineWidth = 4 * S; ctx.lineCap = 'round';
-      const look = pt * 6 * S;
-      [-16, 16].forEach((dx) => {
-        if (pose.blink) { ctx.beginPath(); ctx.moveTo(headX + (dx - 6) * S + look, headY - 6 * S); ctx.lineTo(headX + (dx + 6) * S + look, headY - 6 * S); ctx.stroke(); }
-        else { ctx.beginPath(); ctx.arc(headX + dx * S + look, headY - 6 * S, 6 * S, 0, Math.PI * 2); ctx.fill(); }
-      });
-      ctx.beginPath(); ctx.arc(headX + look, headY + 12 * S, (8 + pose.mouth * 9) * S, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      crayonCircle(ctx, headX, headY, headR, ink, 4.2 * S, S, localT, seed + 15);
+      const hairLag = pose.lag * 8 * S;
+      crayonLine(ctx, [[headX - 22 * S, headY - headR + 10 * S],
+        [headX - 12 * S + hairLag, headY - headR - 13 * S],
+        [headX + 2 * S + hairLag * 1.3, headY - headR - 6 * S],
+        [headX + 16 * S + hairLag, headY - headR + 8 * S]], ink, 5 * S, S, localT, seed + 17);
+      faceActing(ctx, headX, headY, headR, S, '#16213a', pose, pt);
       ctx.restore();
 
       if (shot.badge) { // sketchy callout pops in with overshoot
@@ -691,7 +903,9 @@
       });
       ctx.save();
       // Fast stepped zoom cuts (not a smooth push) + impact shake on slashes
-      const zoom = p < 0.34 ? 1.0 : p < 0.67 ? 1.13 : 1.05;
+      const cutAt = p < 0.34 ? 0 : p < 0.67 ? 0.34 : 0.67;
+      const zoomBase = p < 0.34 ? 1.0 : p < 0.67 ? 1.13 : 1.05;
+      const zoom = zoomBase + Math.exp(-(p - cutAt) * 22) * Math.cos((p - cutAt) * 60) * 0.012; // cut lands, settles
       const shake = slashing * Math.sin(localT * 95) * 3.5 * S;
       ctx.translate(W / 2 + shake, H * 0.56); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.56);
       // Speed lines streaming past
@@ -707,6 +921,15 @@
       grainIn(ctx, W * 0.72 - 125 * S, H * 0.3 - 125 * S, 250 * S, 250 * S, '#92400e', S, 41);
       crayonCircle(ctx, W * 0.72, H * 0.3, 125 * S, '#fbbf24', 4.5 * S, S, localT, 41 + shot.index);
       rc.circle(W * 0.66, H * 0.26, 46 * S, { stroke: '#b45309', fill: '#d97706', fillStyle: 'hachure', strokeWidth: 2.5 * S, roughness: 2.4, seed: 43 });
+      ctx.save(); ctx.beginPath(); ctx.arc(W * 0.72, H * 0.3, 125 * S, 0, Math.PI * 2); ctx.clip();
+      hatchIn(ctx, W * 0.72 + 30 * S, H * 0.3 - 125 * S, 100 * S, 250 * S, '#92400e', S, 0.22, 15); // terminator core shadow
+      ctx.strokeStyle = 'rgba(255,247,237,0.8)'; ctx.lineWidth = 4 * S;
+      ctx.beginPath(); ctx.arc(W * 0.72, H * 0.3, 119 * S, -2.4, -0.7); ctx.stroke(); ctx.restore();
+      // Distant ridge, atmospheric fade behind the action
+      ctx.fillStyle = 'rgba(30,41,82,0.55)'; ctx.beginPath();
+      ctx.moveTo(0, H * 0.62); ctx.lineTo(W * 0.22, H * 0.5); ctx.lineTo(W * 0.45, H * 0.6);
+      ctx.lineTo(W * 0.68, H * 0.52); ctx.lineTo(W, H * 0.63); ctx.lineTo(W, H * 0.7); ctx.lineTo(0, H * 0.7);
+      ctx.closePath(); ctx.fill();
 
       const groundY = H * 0.7, propType = shot.prop || 'bridge';
       ctx.fillStyle = '#04060f';
@@ -724,6 +947,10 @@
           ctx.fillStyle = '#0b1120'; ctx.beginPath(); ctx.arc(x, y - 34 * S, 15 * S, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 2 * S; ctx.stroke();
           ctx.fillStyle = '#0b1120'; ctx.fillRect(x - 13 * S, y - 20 * S, 26 * S, 22 * S);
+          ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 3 * S;
+          ctx.beginPath(); ctx.moveTo(x - 6 * S, y + 2 * S); ctx.lineTo(x - 9 * S, groundY); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x + 6 * S, y + 2 * S); ctx.lineTo(x + 10 * S, groundY); ctx.stroke();
+          contactShadow(ctx, x, groundY + 5 * S, 20 * S, 6 * S, 0.35);
         }
         ctx.fillStyle = '#04060f'; ctx.fillRect(0, groundY, W, H - groundY);
       } else if (propType === 'cupboard') { // fortress gate instead of a cupboard
@@ -754,50 +981,102 @@
         }
       }
 
-      // Silhouette hero: wide planted stance, coat + scarf flutter, sword.
-      const cx = W * 0.42 + lunge * 64 * S - crouch * 14 * S;
-      const hipY = groundY - 118 * S + crouch * 26 * S - slashing * 8 * S;
-      const shoulderY = hipY - 104 * S * (1 - crouch * 0.12) - (Math.sin(localT * 1.5) * 0.5 + 0.5) * 3 * S; // breathing in the hold
-      const headX = cx + 16 * S + lunge * 22 * S, headY = shoulderY - 52 * S;
-      const drawFigure = (dx, color, width) => {
-        ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        const limb2 = (x1, y1, x2, y2, x3, y3) => { ctx.beginPath(); ctx.moveTo(x1 + dx, y1); ctx.lineTo(x2 + dx, y2); ctx.lineTo(x3 + dx, y3); ctx.stroke(); };
-        limb2(cx, hipY, cx - 44 * S, hipY + 58 * S, cx - 62 * S - lunge * 20 * S, groundY);           // back leg, planted
-        limb2(cx, hipY, cx + 52 * S + lunge * 30 * S, hipY + 52 * S, cx + 66 * S + lunge * 58 * S, groundY); // front leg lunges
-        ctx.beginPath(); ctx.moveTo(cx + dx, hipY); ctx.lineTo(headX + dx, shoulderY); ctx.stroke(); // torso
-        limb2(headX, shoulderY + 12 * S, headX - 52 * S, shoulderY + 44 * S, headX - 78 * S, shoulderY + 88 * S); // rear arm
-        const swordHand = { x: headX + lerpN(38, 96, slashing) * S - crouch * 34 * S, y: shoulderY + lerpN(56, -6, slashing) * S - crouch * 30 * S };
-        limb2(headX, shoulderY + 12 * S, (headX + swordHand.x) / 2, (shoulderY + swordHand.y) / 2 + 16 * S, swordHand.x, swordHand.y);
-        ctx.beginPath(); ctx.arc(headX + dx, headY, 42 * S, 0, Math.PI * 2); ctx.fill();
-        return swordHand;
+      // Silhouette hero: feet PLANT (back foot fixed, front foot steps and
+      // lands), body travels over them; IK knees/elbows, tapered limbs and
+      // torso, segmented coat/scarf follow-through, grip on the sword.
+      const backFoot = { x: W * 0.34, y: groundY };
+      const stepP = clamp01(spring01(p, 0.3, 0.44, 4, 7) * (1 - seg(p, 0.58, 0.72))
+        + spring01(p, 0.64, 0.78, 4, 7) * (1 - seg(p, 0.92, 1)));
+      const frontFoot = { x: W * 0.47 + stepP * 74 * S,
+                          y: groundY - Math.sin(clamp01(stepP) * Math.PI) * (stepP > 0.02 && stepP < 0.98 ? 10 : 0) * S };
+      const cx = W * 0.42 + lunge * 46 * S - crouch * 16 * S; // hips move, feet don't skate
+      const hipY = groundY - 122 * S + crouch * 28 * S - slashing * 6 * S;
+      const shoulderY = hipY - 104 * S * (1 - crouch * 0.12) - (Math.sin(localT * 1.5) * 0.5 + 0.5) * 3 * S;
+      const headX = cx + 18 * S + lunge * 20 * S, headY = shoulderY - 50 * S;
+      contactShadow(ctx, backFoot.x + 8 * S, groundY + 8 * S, 42 * S, 9 * S, 0.5);
+      contactShadow(ctx, frontFoot.x + 8 * S, groundY + 8 * S, 42 * S, 9 * S, 0.5 - (groundY - frontFoot.y) / S * 0.02);
+      contactShadow(ctx, cx, groundY + 10 * S, 110 * S, 13 * S, 0.35);
+      const swordHand = { x: headX + lerpN(40, 98, slashing) * S - crouch * 36 * S,
+                          y: shoulderY + lerpN(58, -8, slashing) * S - crouch * 30 * S };
+      const rearHand = { x: headX - 82 * S - lunge * 18 * S, y: shoulderY + 92 * S + Math.sin(localT * 3.4 - 1) * 6 * S };
+      const drawFigure = (dx, color, wMul) => {
+        const hipB = [cx - 10 * S + dx, hipY], hipF = [cx + 10 * S + dx, hipY];
+        const kneeB = ikJoint(hipB[0], hipB[1], backFoot.x + dx, backFoot.y - 7 * S, 70 * S, 70 * S, 1);
+        const kneeF = ikJoint(hipF[0], hipF[1], frontFoot.x + dx, frontFoot.y - 7 * S, 70 * S, 70 * S, -1);
+        tapered(ctx, [hipB, [kneeB.x, kneeB.y], [kneeB.tx, kneeB.ty]], [19, 14, 10].map(v => v * S * wMul), color);
+        tapered(ctx, [hipF, [kneeF.x, kneeF.y], [kneeF.tx, kneeF.ty]], [20, 15, 10].map(v => v * S * wMul), color);
+        // Torso: tapered waist->chest->neck, leaning into the lunge
+        tapered(ctx, [[cx + dx, hipY + 6 * S], [lerpN(cx, headX, 0.55) + dx, (hipY + shoulderY) / 2],
+                      [headX - 4 * S + dx, shoulderY + 6 * S]], [34, 38, 26].map(v => v * S * wMul), color);
+        const shB = [headX - 14 * S + dx, shoulderY + 14 * S], shF = [headX + 14 * S + dx, shoulderY + 14 * S];
+        const elbB = ikJoint(shB[0], shB[1], rearHand.x + dx, rearHand.y, 50 * S, 48 * S, -1);
+        const elbF = ikJoint(shF[0], shF[1], swordHand.x + dx, swordHand.y, 50 * S, 48 * S, 1);
+        tapered(ctx, [shB, [elbB.x, elbB.y], [elbB.tx, elbB.ty]], [15, 12, 9].map(v => v * S * wMul), color);
+        tapered(ctx, [shF, [elbF.x, elbF.y], [elbF.tx, elbF.ty]], [16, 12, 9].map(v => v * S * wMul), color);
+        // Head with jaw + hair mass, not a bare circle
+        ctx.fillStyle = color; ctx.beginPath();
+        ctx.ellipse(headX + dx, headY, 36 * S * wMul, 40 * S * wMul, 0.08, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(headX - 30 * S + dx, headY - 22 * S);
+        ctx.quadraticCurveTo(headX - 44 * S + dx, headY + 26 * S, headX - 20 * S + dx, headY + 40 * S);
+        ctx.lineTo(headX + 6 * S + dx, headY + 34 * S); ctx.closePath(); ctx.fill();
+        return { x: elbF.tx - dx, y: elbF.ty };
       };
-      drawFigure(-4 * S, '#f97316', 15 * S);            // amber rim light pass
-      const hand = drawFigure(0, '#02040a', 16 * S);    // silhouette pass
-      // Coat + scarf flutter (two different frequencies, not one sine)
-      ctx.fillStyle = '#02040a';
-      ctx.beginPath();
-      ctx.moveTo(cx - 8 * S, shoulderY + 6 * S);
-      ctx.quadraticCurveTo(cx - 96 * S, hipY + Math.sin(localT * 5.1) * 14 * S, cx - 118 * S - lunge * 26 * S, groundY - 16 * S + Math.sin(localT * 7.3) * 10 * S);
-      ctx.lineTo(cx + 26 * S, groundY - 8 * S); ctx.lineTo(cx + 14 * S, hipY); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 13 * S; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(headX - 10 * S, headY + 34 * S);
-      ctx.quadraticCurveTo(headX - 84 * S, headY + 30 * S + Math.sin(localT * 6.7) * 16 * S,
-        headX - 150 * S - lunge * 30 * S, headY + 58 * S + Math.sin(localT * 9.4 + 1) * 20 * S);
+      drawFigure(-5 * S, '#f97316', 1.04);            // amber rim pass (offset only on lit side)
+      const hand = drawFigure(0, '#02040a', 1);       // silhouette pass
+      drawFoot(ctx, backFoot.x, backFoot.y, S, '#02040a', -1, 0);
+      drawFoot(ctx, frontFoot.x, frontFoot.y, S, '#02040a', 1, (groundY - frontFoot.y) / (12 * S));
+      // Coat: segmented hem, each segment lagging the one above it
+      ctx.fillStyle = '#02040a'; ctx.beginPath();
+      ctx.moveTo(cx - 10 * S, shoulderY + 10 * S);
+      for (let i = 1; i <= 4; i++) {
+        const q = i / 4, lagT = localT * 5.1 - i * 0.55;
+        ctx.lineTo(cx - (10 + q * 104) * S - lunge * q * 30 * S,
+                   lerpN(shoulderY + 10 * S, groundY - 14 * S, q) + Math.sin(lagT) * 13 * S * q);
+      }
+      ctx.lineTo(cx + 28 * S, groundY - 8 * S); ctx.lineTo(cx + 16 * S, hipY); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(249,115,22,0.55)'; ctx.lineWidth = 3 * S; // coat rim edge
+      ctx.beginPath(); ctx.moveTo(cx - 10 * S, shoulderY + 10 * S);
+      ctx.quadraticCurveTo(cx - 92 * S, hipY + Math.sin(localT * 5.1 - 1.1) * 12 * S, cx - 114 * S - lunge * 30 * S, groundY - 14 * S);
       ctx.stroke();
-      // Eye slit
-      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 5 * S;
-      ctx.beginPath(); ctx.moveTo(headX + 8 * S, headY - 4 * S); ctx.lineTo(headX + 30 * S, headY - 8 * S); ctx.stroke();
-      // Sword + slash arc
+      // Scarf: chain of segments with increasing lag/amplitude (overlap)
+      ctx.strokeStyle = '#b91c1c'; ctx.lineCap = 'round';
+      let scarfPrev = [headX - 12 * S, headY + 36 * S];
+      for (let i = 1; i <= 5; i++) {
+        const q = i / 5;
+        const pt2 = [headX - (12 + q * 138) * S - lunge * q * 34 * S,
+                     headY + (36 + q * 26) * S + Math.sin(localT * 6.7 - i * 0.7) * 17 * S * q];
+        ctx.lineWidth = (14 - q * 6) * S;
+        ctx.beginPath(); ctx.moveTo(scarfPrev[0], scarfPrev[1]); ctx.lineTo(pt2[0], pt2[1]); ctx.stroke();
+        scarfPrev = pt2;
+      }
+      // Eye slit + brow ridge
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 5 * S; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(headX + 6 * S, headY - 3 * S); ctx.lineTo(headX + 29 * S, headY - 8 * S); ctx.stroke();
+      // Sword: grip, guard, tapered blade; slash arc tapers at both ends
       const swordAng = lerpN(0.9, -0.5, slashing) - crouch * 0.7;
-      const tip = { x: hand.x + Math.cos(swordAng) * 150 * S, y: hand.y + Math.sin(swordAng) * 150 * S };
-      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 7 * S;
-      ctx.beginPath(); ctx.moveTo(hand.x, hand.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+      const tip = { x: hand.x + Math.cos(swordAng) * 152 * S, y: hand.y + Math.sin(swordAng) * 152 * S };
+      drawHand(ctx, hand.x, hand.y, S, '#02040a', swordAng, 0);
+      ctx.strokeStyle = '#92400e'; ctx.lineWidth = 9 * S;
+      ctx.beginPath(); ctx.moveTo(hand.x - Math.cos(swordAng) * 16 * S, hand.y - Math.sin(swordAng) * 16 * S);
+      ctx.lineTo(hand.x + Math.cos(swordAng) * 10 * S, hand.y + Math.sin(swordAng) * 10 * S); ctx.stroke();
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 6 * S;
+      ctx.beginPath();
+      ctx.moveTo(hand.x + Math.cos(swordAng) * 12 * S - Math.sin(swordAng) * 20 * S, hand.y + Math.sin(swordAng) * 12 * S + Math.cos(swordAng) * 20 * S);
+      ctx.lineTo(hand.x + Math.cos(swordAng) * 12 * S + Math.sin(swordAng) * 20 * S, hand.y + Math.sin(swordAng) * 12 * S - Math.cos(swordAng) * 20 * S);
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0'; ctx.beginPath();
+      ctx.moveTo(hand.x + Math.cos(swordAng) * 14 * S - Math.sin(swordAng) * 4.5 * S, hand.y + Math.sin(swordAng) * 14 * S + Math.cos(swordAng) * 4.5 * S);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.lineTo(hand.x + Math.cos(swordAng) * 14 * S + Math.sin(swordAng) * 4.5 * S, hand.y + Math.sin(swordAng) * 14 * S - Math.cos(swordAng) * 4.5 * S);
+      ctx.closePath(); ctx.fill();
       if (slashing > 0.05) {
-        ctx.save(); ctx.globalAlpha = slashing;
-        ctx.strokeStyle = '#fff7ed'; ctx.lineWidth = 13 * S;
-        ctx.beginPath(); ctx.arc(hand.x, hand.y, 158 * S, swordAng - 1.15, swordAng + 0.25); ctx.stroke();
-        ctx.strokeStyle = '#f97316'; ctx.lineWidth = 5 * S;
-        ctx.beginPath(); ctx.arc(hand.x, hand.y, 182 * S, swordAng - 0.95, swordAng + 0.1); ctx.stroke();
+        ctx.save(); ctx.globalAlpha = slashing; ctx.lineCap = 'round';
+        for (let i = 0; i < 7; i++) { // tapered arc segments
+          const a0 = swordAng - 1.15 + i * 0.2;
+          ctx.strokeStyle = i % 2 ? '#f97316' : '#fff7ed';
+          ctx.lineWidth = (13 * Math.sin((i + 0.5) / 7 * Math.PI)) * S;
+          ctx.beginPath(); ctx.arc(hand.x, hand.y, 160 * S, a0, a0 + 0.21); ctx.stroke();
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -857,8 +1136,13 @@
           const y = H * (0.27 + i * 0.17), pop = easeOutBack(seg(p, 0.1 + i * 0.24, 0.3 + i * 0.24), 1.7);
           if (pop <= 0.01) return;
           ctx.save(); ctx.translate(W / 2, y); ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop));
+          contactShadow(ctx, 8 * S, 62 * S, W * 0.29, 13 * S, 0.16);
+          ctx.fillStyle = 'rgba(51,65,85,0.30)'; // side face
+          ctx.beginPath(); ctx.moveTo(W * 0.3, -44 * S); ctx.lineTo(W * 0.3 + 16 * S, -60 * S);
+          ctx.lineTo(W * 0.3 + 16 * S, 40 * S); ctx.lineTo(W * 0.3, 52 * S); ctx.closePath(); ctx.fill();
           ctx.fillStyle = i === 1 ? '#dbeafe' : '#ffffff';
           ctx.beginPath(); ctx.roundRect(-W * 0.3, -52 * S, W * 0.6, 104 * S, 14 * S); ctx.fill();
+          hatchIn(ctx, W * 0.16, -52 * S, W * 0.14, 104 * S, '#334155', S, 0.10, 12);
           grainIn(ctx, -W * 0.3, -52 * S, W * 0.6, 104 * S, i === 1 ? '#2563eb' : '#94a3b8', S, 31 + i);
           crayonLine(ctx, [[-W * 0.3, -52 * S], [W * 0.3, -50 * S], [W * 0.3, 52 * S], [-W * 0.3, 50 * S], [-W * 0.3, -52 * S]], i === 1 ? blue : black, 5 * S, S, localT, 31 + i);
           handText(ctx, label, 0, 2 * S, 40 * S, black, W * 0.5);
@@ -897,11 +1181,19 @@
           tip = { x, y };
         }
         ctx.stroke();
+        if (curveP > 0.05) { // soft area under curve (depth, restrained)
+          ctx.fillStyle = 'rgba(37,99,235,0.10)'; ctx.beginPath(); ctx.moveTo(ox, oy);
+          for (let i = 0; i <= steps * curveP; i++) { const q = i / steps; ctx.lineTo(ox + axW * q, oy - axH * (0.08 + 0.85 * q * q)); }
+          ctx.lineTo(ox + axW * curveP, oy); ctx.closePath(); ctx.fill();
+        }
         [0.25, 0.55, 0.85].forEach((q, i) => {
           const pop = easeOutBack(seg(p, 0.35 + i * 0.18, 0.5 + i * 0.18), 2.2);
           if (pop <= 0.01) return;
+          contactShadow(ctx, ox + axW * q + 4 * S, oy - axH * (0.08 + 0.85 * q * q) + 16 * S, 15 * S * pop, 5 * S, 0.18);
           ctx.fillStyle = red;
           ctx.beginPath(); ctx.arc(ox + axW * q, oy - axH * (0.08 + 0.85 * q * q), 13 * S * pop, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath(); ctx.arc(ox + axW * q - 4 * S, oy - axH * (0.08 + 0.85 * q * q) - 4 * S, 3.5 * S * pop, 0, Math.PI * 2); ctx.fill();
         });
         handText(ctx, shot.axisLabel || 'small steps, daily', W / 2, oy + 64 * S, 36 * S, black, W * 0.8);
       } else { // idea: lightbulb draws itself, rays pop in staggered
@@ -912,8 +1204,15 @@
         if (drawP > 0.98) crayonCircle(ctx, cx, cy, r, black, 5 * S, S, localT, 55);
         tip = { x: cx + Math.cos(-Math.PI / 2 + drawP * Math.PI * 2) * r, y: cy + Math.sin(-Math.PI / 2 + drawP * Math.PI * 2) * r };
         if (drawP > 0.55) {
-          ctx.fillStyle = `rgba(250,204,21,${0.25 + 0.2 * Math.sin(localT * 4.3)})`;
+          const glowP = spring01(p, 0.5, 0.78, 3.5, 6); // lights once, settles (no sine pulse)
+          ctx.fillStyle = `rgba(250,204,21,${0.16 + 0.30 * clamp01(glowP)})`;
           ctx.beginPath(); ctx.arc(cx, cy, r - 6 * S, 0, Math.PI * 2); ctx.fill();
+          ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r - 4 * S, 0, Math.PI * 2); ctx.clip();
+          hatchIn(ctx, cx + r * 0.42, cy - r, r * 0.6, r * 2, '#b45309', S, 0.14, 13); // glass core shadow
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 9 * S; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(cx, cy, r - 30 * S, -2.5, -1.7); ctx.stroke(); // glass highlight
+          ctx.restore();
+          contactShadow(ctx, cx, cy + r + 92 * S, 90 * S, 12 * S, 0.13);
           ctx.strokeStyle = red; ctx.lineWidth = 6 * S; // filament zigzag
           ctx.beginPath();
           ctx.moveTo(cx - 44 * S, cy + 56 * S); ctx.lineTo(cx - 20 * S, cy - 6 * S);
@@ -939,30 +1238,81 @@
           ctx.stroke();
         }
       }
-      // Marker tip + hand dot following the current stroke
+      // Marker held in a gripping hand: barrel shading, fingers wrap it,
+      // soft shadow offset shows it hovering just off the board.
       ctx.save(); ctx.translate(tip.x, tip.y); ctx.rotate(0.7);
-      ctx.fillStyle = '#f2c79b'; ctx.beginPath(); ctx.arc(26 * S, 30 * S, 30 * S, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = blue; ctx.fillRect(-8 * S, -6 * S, 16 * S, 74 * S);
-      ctx.fillStyle = '#1e3a8a'; ctx.beginPath(); ctx.moveTo(-8 * S, -6 * S); ctx.lineTo(8 * S, -6 * S); ctx.lineTo(0, -24 * S); ctx.closePath(); ctx.fill();
+      contactShadow(ctx, 34 * S, 52 * S, 44 * S, 14 * S, 0.16);
+      ctx.fillStyle = blue; ctx.beginPath(); ctx.roundRect(-9 * S, -8 * S, 18 * S, 80 * S, 7 * S); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(-6 * S, -4 * S, 5 * S, 72 * S); // barrel highlight
+      hatchIn(ctx, 2 * S, -8 * S, 7 * S, 80 * S, '#172554', S, 0.25, 9); // core shadow side
+      ctx.fillStyle = '#1e3a8a'; ctx.beginPath(); ctx.moveTo(-9 * S, -8 * S); ctx.lineTo(9 * S, -8 * S); ctx.lineTo(0, -26 * S); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f2c79b'; // palm behind barrel
+      ctx.beginPath(); ctx.ellipse(30 * S, 34 * S, 30 * S, 26 * S, 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#c98a5a'; ctx.lineWidth = 2.6 * S;
+      ctx.beginPath(); ctx.ellipse(30 * S, 34 * S, 30 * S, 26 * S, 0.5, 0.4, 2.6); ctx.stroke();
+      [16, 32, 48].forEach((fy, fi) => { // fingers wrap over the barrel
+        ctx.fillStyle = '#f2c79b'; ctx.beginPath();
+        ctx.ellipse(6 * S, fy * S, 15 * S, 8 * S, -0.25 + fi * 0.08, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#c98a5a'; ctx.lineWidth = 2.2 * S; ctx.stroke();
+      });
+      ctx.fillStyle = '#f2c79b'; ctx.beginPath(); // thumb across front
+      ctx.ellipse(-8 * S, 38 * S, 9 * S, 16 * S, 0.6, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      // Small presenter, bottom-left, pointing up at the diagram
+      // Presenter: same construction as Style 2 (IK, planted feet, clothing,
+      // face acting) in clean marker colours. Feet fixed; hips shift weight.
       const pose = figurePose(shot, localT, p);
-      const px = W * 0.17, groundY = H * 0.9, hipY = groundY - 84 * S + pose.bob * 0.4 * S - pose.breath * 2 * S;
-      const shY = hipY - 78 * S * pose.squashY, headY = shY - 44 * S;
-      ctx.strokeStyle = black; ctx.lineWidth = 6 * S;
-      ctx.beginPath(); ctx.moveTo(px, hipY); ctx.lineTo(px - 34 * S, groundY); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(px, hipY); ctx.lineTo(px + 36 * S, groundY); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(px, hipY); ctx.lineTo(px, shY); ctx.stroke();
+      const px = W * 0.17, groundY = H * 0.9;
+      const hipY = groundY - 96 * S + pose.crouch * 0.5 * S - pose.breath * 2 * S;
+      const shY = hipY - 84 * S * pose.squashY, shX = px + pose.lean * 90 * S;
+      const headR = 33 * S, headX = shX + 3 * S, headY = shY - headR - 8 * S;
+      const footL = { x: px - 36 * S, y: groundY }, footR = { x: px + 40 * S, y: groundY };
+      contactShadow(ctx, footL.x + 5 * S, groundY + 6 * S, 28 * S, 7 * S, 0.20);
+      contactShadow(ctx, footR.x + 5 * S, groundY + 6 * S, 28 * S, 7 * S, 0.20);
+      const kneeL = ikJoint(px - 10 * S, hipY, footL.x, footL.y - 6 * S, 54 * S, 54 * S, 1);
+      const kneeR = ikJoint(px + 10 * S, hipY, footR.x, footR.y - 6 * S, 54 * S, 54 * S, -1);
+      tapered(ctx, [[px - 10 * S, hipY], [kneeL.x, kneeL.y], [kneeL.tx, kneeL.ty]], [12, 9.5, 7].map(v => v * S), 'rgba(31,41,55,0.72)');
+      tapered(ctx, [[px + 10 * S, hipY], [kneeR.x, kneeR.y], [kneeR.tx, kneeR.ty]], [12.5, 10, 7].map(v => v * S), black);
+      drawFoot(ctx, footL.x, footL.y, S, '#7c4a21', 1, 0);
+      drawFoot(ctx, footR.x, footR.y, S, '#7c4a21', 1, 0);
+      // Shirt with folds, core shadow, rim
+      const hemSwing = pose.hemLag * 5 * S;
+      ctx.fillStyle = '#2563eb'; ctx.beginPath();
+      ctx.moveTo(px - 20 * S + hemSwing, hipY + 10 * S);
+      ctx.quadraticCurveTo(px - 18 * S, (hipY + shY) / 2, shX - 19 * S, shY + 4 * S);
+      ctx.quadraticCurveTo(shX, shY - 4 * S, shX + 20 * S, shY + 4 * S);
+      ctx.quadraticCurveTo(px + 19 * S, (hipY + shY) / 2, px + 21 * S + hemSwing, hipY + 10 * S);
+      ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.clip();
+      hatchIn(ctx, px + 5 * S, shY, 17 * S, hipY - shY + 10 * S, '#172554', S, 0.22, 10);
+      ctx.strokeStyle = 'rgba(23,37,84,0.55)'; ctx.lineWidth = 2.4 * S;
+      ctx.beginPath(); ctx.moveTo(shX - 5 * S, shY + 24 * S);
+      ctx.quadraticCurveTo(px - 3 * S, (hipY + shY) / 2, px + hemSwing, hipY + 4 * S); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3 * S;
+      ctx.beginPath(); ctx.moveTo(shX + 19 * S, shY + 6 * S); ctx.lineTo(px + 20 * S + hemSwing, hipY + 6 * S); ctx.stroke();
+      ctx.restore();
+      tapered(ctx, [[shX, shY + 6 * S], [headX, headY + headR - 4 * S]], [12, 10].map(v => v * S), '#f2c79b');
       const pointT = clamp01(pose.point);
-      ctx.beginPath(); ctx.moveTo(px, shY + 10 * S);
-      ctx.lineTo(lerpN(px + 44 * S, px + 86 * S, pointT), lerpN(shY + 44 * S, shY - 44 * S, pointT)); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(px, shY + 10 * S); ctx.lineTo(px - 46 * S, shY + 40 * S + Math.sin(localT * 3.1) * 6 * S); ctx.stroke();
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, headY, 38 * S, 0, Math.PI * 2); ctx.fill();
-      grainIn(ctx, px - 38 * S, headY - 38 * S, 76 * S, 76 * S, '#d6b25e', S, 61);
-      crayonCircle(ctx, px, headY, 38 * S, black, 5 * S, S, localT, 61);
-      ctx.fillStyle = black;
-      [-13, 13].forEach((dx) => { ctx.beginPath(); ctx.arc(px + dx * S + pointT * 5 * S, headY - 5 * S, pose.blink ? 2 * S : 5 * S, 0, Math.PI * 2); ctx.fill(); });
-      ctx.beginPath(); ctx.arc(px + pointT * 5 * S, headY + 10 * S, 13 * S, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      const shL = { x: shX - 18 * S, y: shY + 9 * S }, shR = { x: shX + 18 * S, y: shY + 9 * S };
+      const handR = { x: lerpN(shR.x + 30 * S, shR.x + 74 * S, pointT), y: lerpN(shR.y + 58 * S, shR.y - 46 * S, pointT) };
+      const elbR = ikJoint(shR.x, shR.y, handR.x, handR.y, 42 * S, 40 * S, 1);
+      tapered(ctx, [[shR.x, shR.y], [elbR.x, elbR.y], [elbR.tx, elbR.ty]], [10.5, 8.5, 6].map(v => v * S), black);
+      ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(shR.x, shR.y, 11.5 * S, 0, Math.PI * 2); ctx.fill();
+      drawHand(ctx, elbR.tx, elbR.ty, S, '#f2c79b', lerpN(0.7, -0.7, pointT), pointT);
+      const handL = { x: shL.x - 36 * S + pose.lag * 5 * S, y: shL.y + 60 * S + Math.sin(localT * 3.1 - 0.8) * 5 * S };
+      const elbL = ikJoint(shL.x, shL.y, handL.x, handL.y, 42 * S, 40 * S, -1);
+      tapered(ctx, [[shL.x, shL.y], [elbL.x, elbL.y], [elbL.tx, elbL.ty]], [10, 8, 6].map(v => v * S), 'rgba(31,41,55,0.8)');
+      ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(shL.x, shL.y, 11 * S, 0, Math.PI * 2); ctx.fill();
+      drawHand(ctx, elbL.tx, elbL.ty, S, '#f2c79b', 2.5, 0);
+      ctx.fillStyle = '#fff3df'; ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.clip();
+      hatchIn(ctx, headX + headR * 0.4, headY - headR, headR * 0.65, headR * 2, '#b45309', S, 0.12, 9);
+      ctx.restore();
+      grainIn(ctx, headX - headR, headY - headR, headR * 2, headR * 2, '#d6b25e', S, 61);
+      crayonCircle(ctx, headX, headY, headR, black, 4.5 * S, S, localT, 61);
+      crayonLine(ctx, [[headX - 18 * S, headY - headR + 8 * S],
+        [headX - 6 * S + pose.lag * 6 * S, headY - headR - 11 * S],
+        [headX + 12 * S + pose.lag * 7 * S, headY - headR + 6 * S]], black, 4.5 * S, S, localT, 62);
+      faceActing(ctx, headX, headY, headR, S, black, pose, pointT);
     }
 
     // ---- NEW: Kinetic Type / Data Story (word slams + count-up stats) -----
@@ -970,8 +1320,15 @@
       const S = W / 720;
       ctx.fillStyle = '#0b1026'; ctx.fillRect(0, 0, W, H);
       paperGrain(ctx, W, H, S, '#cbd5e1', 0.06, 1300 + shot.index * 43);
-      ctx.fillStyle = 'rgba(148,184,255,0.16)';
-      for (let x = 44 * S; x < W; x += 76 * S) for (let y = 44 * S; y < H; y += 76 * S) { ctx.beginPath(); ctx.arc(x, y, 2.6 * S, 0, Math.PI * 2); ctx.fill(); }
+      // Two parallax dot layers drifting at different rates (depth), damped.
+      const drift = smoother(seg(p, 0, 0.8));
+      [[0.10, 76, 2.2, 10], [0.20, 118, 3.4, -18]].forEach(([alpha, gap, r, amt]) => {
+        ctx.fillStyle = `rgba(148,184,255,${alpha})`;
+        for (let x = 44 * S; x < W + gap * S; x += gap * S)
+          for (let y = 44 * S; y < H; y += gap * S) {
+            ctx.beginPath(); ctx.arc(x + drift * amt * S, y - drift * amt * 0.4 * S, r * S, 0, Math.PI * 2); ctx.fill();
+          }
+      });
       // Slowly rotating outline shapes in the corners
       ctx.save(); ctx.translate(W * 0.88, H * 0.12); ctx.rotate(0.12 + Math.sin(localT * 0.8) * 0.02);
       ctx.strokeStyle = '#facc15'; ctx.lineWidth = 6 * S; ctx.strokeRect(-52 * S, -52 * S, 104 * S, 104 * S); ctx.restore();
@@ -995,7 +1352,8 @@
       words.forEach((word, i) => {
         const slam = seg(p, 0.05 + i * 0.17, 0.24 + i * 0.17);
         if (slam <= 0) return;
-        const scale = 1.9 - 0.9 * easeOutBack(slam, 1.4);       // falls in big, settles
+        // Anticipation (brief grow/hold) -> drop -> damped settle wobble.
+        const scale = 1.9 - 0.9 * spring01(p, 0.05 + i * 0.17, 0.3 + i * 0.17, 4.6, 8);
         const y = wordsTop + i * fontSize * 1.04;
         ctx.save();
         ctx.translate(W / 2 + (1 - easeOutCubic(slam)) * (i % 2 ? 130 : -130) * S, y);
@@ -1008,6 +1366,10 @@
           ctx.fillStyle = '#e11d48';
           ctx.fillRect(-hw / 2 - 18 * S, -fontSize * 0.44, (hw + 36 * S) * easeInOutCubic(seg(p, 0.55, 0.8)), fontSize * 0.88);
         }
+        // Cast shadow: offset grows while airborne, tightens on landing.
+        const air = Math.max(0, scale - 1);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillText(word.toUpperCase(), (10 + air * 26) * S, (14 + air * 34) * S);
         ctx.lineWidth = fontSize * 0.14; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round';
         ctx.strokeText(word.toUpperCase(), 0, 0);
         ctx.fillStyle = i === words.length - 1 ? '#ffffff' : (i % 2 ? '#38bdf8' : '#f8fafc');
@@ -1019,26 +1381,36 @@
         const bars = shot.bars || [{ label: 'A', value: 0.4 }, { label: 'B', value: 0.7 }, { label: 'C', value: 1 }];
         bars.slice(0, 4).forEach((bar, i) => {
           const y = belowY + i * 96 * S;
-          const grow = easeOutBack(seg(p, 0.3 + i * 0.13, 0.62 + i * 0.13), 1.3);
+          const grow = spring01(p, 0.3 + i * 0.13, 0.68 + i * 0.13, 4.4, 7.5); // delayed per bar, settles
           ctx.fillStyle = '#94a3b8'; fitFont(ctx, bar.label, 800, 30 * S, 'system-ui, sans-serif', W * 0.8); ctx.textAlign = 'left';
           ctx.fillText(bar.label, W * 0.1, y);
           ctx.fillStyle = 'rgba(148,184,255,0.2)';
           ctx.beginPath(); ctx.roundRect(W * 0.1, y + 24 * S, W * 0.8, 34 * S, 17 * S); ctx.fill();
           ctx.fillStyle = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'][i % 4];
           const bw3 = Math.max(8 * S, W * 0.8 * bar.value * clamp01(grow));
-          ctx.beginPath(); ctx.roundRect(W * 0.1, y + 24 * S, bw3, 34 * S * (1 + Math.max(0, grow - 1) * 0.5), 17 * S); ctx.fill();
+          contactShadow(ctx, W * 0.1 + bw3 / 2, y + 66 * S, bw3 / 2, 8 * S, 0.30);
+          ctx.beginPath(); ctx.roundRect(W * 0.1, y + 24 * S, bw3, 34 * S, 17 * S); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.35)'; // lit top edge
+          ctx.beginPath(); ctx.roundRect(W * 0.1, y + 24 * S, bw3, 11 * S, 6 * S); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.9)'; // end cap = leading edge
+          ctx.beginPath(); ctx.arc(W * 0.1 + bw3 - 4 * S, y + 41 * S, 7 * S, 0, Math.PI * 2); ctx.fill();
           grainIn(ctx, W * 0.1, y + 24 * S, bw3, 34 * S, '#0f172a', S, 71 + i);
           crayonLine(ctx, [[W * 0.1, y + 24 * S], [W * 0.1 + bw3, y + 26 * S]], 'rgba(255,255,255,0.55)', 3 * S, S, localT, 71 + i);
         });
       } else if (propType !== 'words') {
         const stat = shot.stat || { value: 87, suffix: '%', label: 'remember visuals' };
-        const countP = easeOutCubic(seg(p, 0.3, 0.82));
+        const countP = smoother(seg(p, 0.3, 0.82)); // count decelerates into the number, then holds
         const cy = Math.min(H * 0.72, belowY + 150 * S);
         ctx.strokeStyle = 'rgba(148,184,255,0.25)'; ctx.lineWidth = 20 * S;
         ctx.beginPath(); ctx.arc(W / 2, cy, 150 * S, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = '#4ade80'; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.arc(W / 2, cy, 150 * S, -Math.PI / 2, -Math.PI / 2 + countP * Math.PI * 2); ctx.stroke();
         crayonCircle(ctx, W / 2, cy, 150 * S, 'rgba(74,222,128,0.5)', 6 * S, S, localT, 83, countP * Math.PI * 2);
+        contactShadow(ctx, W / 2, cy + 168 * S, 130 * S, 14 * S, 0.35);
+        ctx.strokeStyle = 'rgba(248,250,252,0.5)'; ctx.lineWidth = 3 * S; // tick marks
+        for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6;
+          ctx.beginPath(); ctx.moveTo(W / 2 + Math.cos(a) * 172 * S, cy + Math.sin(a) * 172 * S);
+          ctx.lineTo(W / 2 + Math.cos(a) * 186 * S, cy + Math.sin(a) * 186 * S); ctx.stroke(); }
         ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
         fitFont(ctx, `${Math.round(stat.value * countP)}${stat.suffix || ''}`, 900, 104 * S, 'Impact, "Arial Black", sans-serif', W * 0.62);
         ctx.fillText(`${Math.round(stat.value * countP)}${stat.suffix || ''}`, W / 2, cy - 8 * S);
@@ -1087,7 +1459,7 @@
       ctx.strokeStyle = quiz ? '#4ade80' : '#38bdf8'; ctx.lineWidth = 5 * S;
       ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76, W * 0.36, 54 * S, 0, 0, Math.PI * 2); ctx.stroke();
       if (quiz) { // glowing lantern + countdown ring
-        const cx = W / 2, cy = H * 0.47;
+        const cx = W / 2, cy = H * 0.63; // base rests on the podium (was floating)
         const halo = ctx.createRadialGradient(cx, cy, 8, cx, cy, 240 * S);
         halo.addColorStop(0, 'rgba(250,204,21,0.75)'); halo.addColorStop(1, 'rgba(250,204,21,0)');
         ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
@@ -1095,17 +1467,38 @@
         ctx.beginPath(); ctx.arc(cx, H * 0.2, 84 * S, -Math.PI / 2, Math.PI * 0.9); ctx.stroke();
         ctx.fillStyle = '#ffffff'; ctx.font = `900 ${96 * S}px system-ui, sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('3', cx, H * 0.2 + 4 * S);
+        contactShadow(ctx, cx, H * 0.76 + 6 * S, 110 * S, 18 * S, 0.45); // lantern sits on podium
+        ctx.strokeStyle = '#78350f'; ctx.lineWidth = 7 * S; // hanging chain links
+        ctx.beginPath(); ctx.moveTo(cx, cy - 150 * S); ctx.lineTo(cx, cy - 196 * S); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy - 208 * S, 15 * S, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = '#78350f'; ctx.fillRect(cx - 74 * S, cy - 150 * S, 148 * S, 34 * S);
         ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.roundRect(cx - 62 * S, cy - 112 * S, 124 * S, 190 * S, 26 * S); ctx.fill();
+        ctx.save(); ctx.beginPath(); ctx.roundRect(cx - 62 * S, cy - 112 * S, 124 * S, 190 * S, 26 * S); ctx.clip();
+        hatchIn(ctx, cx + 22 * S, cy - 112 * S, 42 * S, 190 * S, '#92400e', S, 0.20, 12); // glass core shadow
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(cx - 50 * S, cy - 100 * S, 14 * S, 160 * S);
+        ctx.restore();
+        ctx.strokeStyle = '#78350f'; ctx.lineWidth = 6 * S; // frame bars
+        [-62, 0, 62].forEach(dx => { ctx.beginPath(); ctx.moveTo(cx + dx * S, cy - 112 * S); ctx.lineTo(cx + dx * S, cy + 78 * S); ctx.stroke(); });
         ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.ellipse(cx, cy - 8 * S, 30 * S, 52 * S, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#78350f'; ctx.fillRect(cx - 74 * S, cy + 82 * S, 148 * S, 34 * S);
         handText(ctx, 'What is it?', cx, H * 0.9, 58 * S, '#4ade80', W * 0.8);
       } else { // geometric robot hero + orbit ring
-        const cx = W / 2, cy = H * 0.46;
+        const cx = W / 2, cy = H * 0.52; // feet land on the podium
         ctx.strokeStyle = 'rgba(56,189,248,0.8)'; ctx.lineWidth = 6 * S;
         ctx.save(); ctx.translate(cx, cy + 30 * S); ctx.rotate(-0.32);
         ctx.beginPath(); ctx.ellipse(0, 0, 250 * S, 74 * S, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        contactShadow(ctx, cx, H * 0.76 + 8 * S, 150 * S, 20 * S, 0.5);
+        // Jointed legs + feet planted on podium
+        [[-58, -72], [58, 72]].forEach(([hx, fx]) => {
+          const knee = ikJoint(cx + hx * S, cy + 160 * S, cx + fx * S, H * 0.76 - 8 * S, 95 * S, 95 * S, hx < 0 ? 1 : -1);
+          tapered(ctx, [[cx + hx * S, cy + 150 * S], [knee.x, knee.y], [knee.tx, knee.ty]], [44, 34, 26].map(v => v * S), '#94a3b8');
+          drawFoot(ctx, cx + fx * S, H * 0.76, S * 1.9, '#475569', hx < 0 ? -1 : 1, 0);
+        });
         ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(cx - 108 * S, cy - 60 * S, 216 * S, 238 * S, 44 * S); ctx.fill();
+        ctx.save(); ctx.beginPath(); ctx.roundRect(cx - 108 * S, cy - 60 * S, 216 * S, 238 * S, 44 * S); ctx.clip();
+        hatchIn(ctx, cx + 38 * S, cy - 60 * S, 72 * S, 238 * S, '#475569', S, 0.16, 14); // torso core shadow
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(cx - 92 * S, cy - 44 * S, 18 * S, 200 * S);
+        ctx.restore();
         ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.roundRect(cx - 66 * S, cy + 6 * S, 132 * S, 74 * S, 24 * S); ctx.fill();
         ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.roundRect(cx - 96 * S, cy - 228 * S, 192 * S, 150 * S, 52 * S); ctx.fill();
         ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 8 * S;
@@ -1116,9 +1509,20 @@
         ctx.beginPath(); ctx.arc(cx + 42 * S, cy - 162 * S, 17 * S, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 9 * S; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.arc(cx, cy - 128 * S, 34 * S, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
-        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 40 * S;
-        ctx.beginPath(); ctx.moveTo(cx - 108 * S, cy - 10 * S); ctx.lineTo(cx - 196 * S, cy - 118 * S); ctx.stroke(); // waving arm
-        ctx.beginPath(); ctx.moveTo(cx + 108 * S, cy - 10 * S); ctx.lineTo(cx + 186 * S, cy + 96 * S); ctx.stroke();
+        // Jointed arms (shoulder-elbow-wrist) with hands, not straight tubes
+        const armL = ikJoint(cx - 104 * S, cy - 16 * S, cx - 198 * S, cy - 132 * S, 82 * S, 78 * S, 1);
+        tapered(ctx, [[cx - 104 * S, cy - 16 * S], [armL.x, armL.y], [armL.tx, armL.ty]], [42, 34, 26].map(v => v * S), '#cbd5e1');
+        ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(armL.x, armL.y, 20 * S, 0, Math.PI * 2); ctx.fill();
+        drawHand(ctx, armL.tx, armL.ty, S * 1.8, '#e2e8f0', -2.2, 0);
+        const armR = ikJoint(cx + 104 * S, cy - 16 * S, cx + 188 * S, cy + 104 * S, 82 * S, 78 * S, -1);
+        tapered(ctx, [[cx + 104 * S, cy - 16 * S], [armR.x, armR.y], [armR.tx, armR.ty]], [42, 34, 26].map(v => v * S), '#b6c2d4');
+        ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(armR.x, armR.y, 20 * S, 0, Math.PI * 2); ctx.fill();
+        drawHand(ctx, armR.tx, armR.ty, S * 1.8, '#e2e8f0', 0.9, 0);
+        // Head core shadow + rim
+        ctx.save(); ctx.beginPath(); ctx.roundRect(cx - 96 * S, cy - 228 * S, 192 * S, 150 * S, 52 * S); ctx.clip();
+        hatchIn(ctx, cx + 34 * S, cy - 228 * S, 64 * S, 150 * S, '#475569', S, 0.14, 13);
+        ctx.strokeStyle = 'rgba(125,211,252,0.8)'; ctx.lineWidth = 6 * S;
+        ctx.beginPath(); ctx.arc(cx, cy - 153 * S, 88 * S, -0.7, 0.6); ctx.stroke(); ctx.restore();
         handText(ctx, 'Real .GLB 3D', cx, H * 0.9, 58 * S, '#facc15', W * 0.8);
       }
     }
@@ -1190,7 +1594,7 @@
         const helm = TK.gltf.add('helmet', group, { pos: [-1.4, 0.4, 0], size: 2.1 });
         TK.gltf.add('car', group, { pos: [1.5, 0, 0], size: 2.2 });
         group.add(TK.ui.label("PBR ROOM ENVIRONMENT", [0, 3.6, 0], "#4ade80", "DROP ANY .GLB FILE ABOVE"));
-        return (localT) => { helm.rotation.y = localT * 1.4; };
+        return (localT) => { helm.rotation.y = Math.sin(localT * 0.85) * 0.85; helm.position.y = Math.sin(localT * 1.7) * 0.05; }; // showcase sway + bob, settles at ends
       }
     }
   ]
@@ -1278,7 +1682,7 @@
       camera: { from: [-2.5, 2.0, 6.2], to: [2.5, 2.2, 5.8], lookAt: [0, 1.2, 0] },
       build(group, THREE, TK) {
         const item = TK.gltf.add('lantern', group, { pos: [0, 0, 0], size: 2.8 });
-        return (localT) => { item.rotation.y = localT * 1.6; };
+        return (localT) => { item.rotation.y = 1.6 * (localT - 0.35 * (1 - Math.exp(-localT / 0.35))); }; // spin ramps up (inertia)
       }
     },
     {
@@ -1288,7 +1692,7 @@
       camera: { from: [2.5, 1.8, 5.5], to: [-2.5, 2.0, 5.2], lookAt: [0, 1.1, 0] },
       build(group, THREE, TK) {
         const item = TK.gltf.add('helmet', group, { pos: [0, 0.2, 0], size: 2.3 });
-        return (localT) => { item.rotation.y = localT * 1.8; };
+        return (localT) => { item.rotation.y = 1.8 * (localT - 0.35 * (1 - Math.exp(-localT / 0.35))); item.position.y = 0.2 + Math.sin(localT * 1.6) * 0.04; };
       }
     }
   ]
@@ -1476,9 +1880,16 @@
 
         const cam = shot.camera || {};
         const from = cam.from || [-4, 2.5, 7], to = cam.to || [4, 2.8, 6.5], look = cam.lookAt || [0, 1.2, 0];
-        const cp = TK.easeInOut(p);
-        camera.position.set(TK.lerp(from[0], to[0], cp), TK.lerp(from[1], to[1], cp), TK.lerp(from[2], to[2], cp));
-        camera.lookAt(look[0], look[1], look[2]);
+        // Damped arc, not a linear dolly: smootherstep travel, slight height
+        // bow + push-in, look target lags the move then settles on subject.
+        const cp = smoother(seg(p, 0.04, 0.9));
+        const bow = Math.sin(cp * Math.PI);
+        camera.position.set(
+          TK.lerp(from[0], to[0], cp),
+          TK.lerp(from[1], to[1], cp) + bow * 0.35,
+          TK.lerp(from[2], to[2], cp) - bow * 0.45);
+        const lag = Math.sin(cp * Math.PI) * 0.22;
+        camera.lookAt(look[0] + lag, look[1] + bow * 0.06, look[2]);
 
         renderer.render(scene, camera);
         ctx2d.drawImage(webglCanvas, 0, 0, W, H);
