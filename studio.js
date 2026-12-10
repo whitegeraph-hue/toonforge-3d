@@ -11,6 +11,38 @@ import { Muxer, ArrayBufferTarget } from 'https://cdn.jsdelivr.net/npm/mp4-muxer
 const textureCache = new Map();
 let studioEnvMap = null;
 
+// Deterministic seeded hash + value-noise fbm (original implementation).
+// Evaluated simplex-noise (MIT), cannon-es (MIT) and Rapier (Apache-2.0):
+// none is imported. A stateful physics engine would break the pure
+// frame(t) scrub/export contract, and seeded value noise gives the same
+// terrain/cloud variation for ~20 lines with no CDN or attribution burden.
+// Physics patterns (restitution, friction roll-out, sleep) are already
+// reimplemented analytically in MotionCore below.
+const seededHash = (i, salt = 0) => {
+  const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
+const hash2 = (x, y, seed = 0) => {
+  const v = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+function valueNoise2(x, y, seed = 0) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed);
+  const c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; // 0..1
+}
+function fbm2(x, y, seed = 0, octaves = 4) {
+  let sum = 0, amp = 0.5, freq = 1, norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * valueNoise2(x * freq, y * freq, seed + o * 17);
+    norm += amp; amp *= 0.5; freq *= 2.03;
+  }
+  return sum / norm; // 0..1
+}
+
 function getStudioEnvMap() {
   if (studioEnvMap) return studioEnvMap;
   const c = document.createElement('canvas');
@@ -162,6 +194,61 @@ function getProceduralTexture(kind, baseHex = '#d6b87c') {
       ctx.fillStyle = 'rgba(0,0,0,0.20)'; ctx.beginPath(); ctx.ellipse(x, y + r * 0.4, r, r * 0.55, 0, 0, 7); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.beginPath(); ctx.ellipse(x - r * 0.25, y - r * 0.2, r * 0.7, r * 0.4, 0, 0, 7); ctx.fill();
     }
+  } else if (kind === 'detail') {
+    // Near-white micro-detail: used only as roughness/normal source for
+    // solid & metal so flat colours stop looking like plastic/CG chrome.
+    ctx.fillStyle = '#e9e9e9'; ctx.fillRect(0, 0, 512, 512);
+    blotches(30, 120, 0.07, 51);
+    speckle(6000, 2.0, 0.08, 0.06, 52);
+    // faint horizontal brushing / scuffs
+    for (let i = 0; i < 160; i++) {
+      const y = hash(i, 53) * 512, x = hash(i, 57) * 512, len = 30 + hash(i, 59) * 150;
+      ctx.strokeStyle = i % 2 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.09)';
+      ctx.lineWidth = 0.8 + hash(i, 61) * 1.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y + (hash(i, 63) - 0.5) * 6); ctx.stroke();
+      rctx.strokeStyle = i % 2 ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.16)';
+      rctx.lineWidth = 2; rctx.beginPath(); rctx.moveTo(x, y); rctx.lineTo(x + len, y); rctx.stroke();
+    }
+  } else if (kind === 'water') {
+    // Height-ish map for ocean bump/normal + roughness variation: crossing
+    // wavy streaks at two scales, tiled and scrolled deterministically.
+    ctx.fillStyle = '#8a8a8a'; ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 240; i++) {
+      const y0 = hash(i, 71) * 512, amp = 2 + hash(i, 73) * 5, per = 90 + hash(i, 79) * 180;
+      const ph = hash(i, 83) * 6.28;
+      ctx.strokeStyle = i % 2 ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.20)';
+      ctx.lineWidth = 1 + hash(i, 89) * 3;
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 16) {
+        const y = y0 + Math.sin((x / per) * 6.283 + ph) * amp;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      rctx.strokeStyle = i % 2 ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.18)';
+      rctx.lineWidth = 3; rctx.beginPath(); rctx.moveTo(0, y0); rctx.lineTo(512, y0); rctx.stroke();
+    }
+    blotches(24, 130, 0.10, 72);
+  } else if (kind === 'sail') {
+    // Woven sailcloth: alternating coloured / undyed vertical bands,
+    // horizontal seams with stitching, salt staining. baseHex = stripe.
+    const bandW = 512 / 6;
+    for (let b = 0; b < 6; b++) {
+      ctx.fillStyle = b % 2 ? '#f1e7d0' : baseHex;
+      ctx.fillRect(b * bandW, 0, bandW + 1, 512);
+      ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fillRect(b * bandW, 0, 3, 512);
+      ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fillRect(b * bandW + 3, 0, 2, 512);
+      rctx.fillStyle = b % 2 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.06)';
+      rctx.fillRect(b * bandW, 0, bandW, 512);
+    }
+    blotches(20, 140, 0.08, 91);
+    speckle(2600, 2.0, 0.07, 0.05, 92);
+    ctx.strokeStyle = 'rgba(60,40,20,0.35)'; ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 6]);
+    for (let y = 64; y < 512; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
+    ctx.setLineDash([]);
+    // weave: fine horizontal ribs
+    ctx.fillStyle = 'rgba(0,0,0,0.05)';
+    for (let y = 0; y < 512; y += 4) ctx.fillRect(0, y, 512, 1);
   } else if (kind === 'grid') {
     ctx.fillStyle = '#0d1322';
     ctx.fillRect(0, 0, 512, 512);
@@ -182,13 +269,48 @@ function getProceduralTexture(kind, baseHex = '#d6b87c') {
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace; // colour maps must be sRGB or they render washed/dark
   tex.anisotropy = 8;                    // ground/stone stay sharp at grazing angles
-  const repeat = kind === 'grid' ? 14 : kind === 'ground' ? 16 : 2;
+  const repeat = kind === 'grid' ? 14 : kind === 'ground' ? 16 : kind === 'water' ? 9 : kind === 'sail' ? 1 : kind === 'detail' ? 3 : 2;
   tex.repeat.set(repeat, repeat);
   const roughTex = new THREE.CanvasTexture(rc);
   roughTex.wrapS = THREE.RepeatWrapping;
   roughTex.wrapT = THREE.RepeatWrapping;
   roughTex.repeat.copy(tex.repeat);
   tex.userData.roughnessMap = roughTex;
+  // Normal map derived from the colour canvas luminance (wrapped Sobel, so
+  // it tiles): mortar joints, wood grain, pebbles and sail seams catch the
+  // sun directionally instead of only darkening albedo. One-time cost per
+  // cached texture; deterministic.
+  {
+    const src = ctx.getImageData(0, 0, 512, 512).data;
+    const nc = document.createElement('canvas');
+    nc.width = 512; nc.height = 512;
+    const nctx = nc.getContext('2d');
+    const out = nctx.createImageData(512, 512);
+    const lum = (x, y) => {
+      const i = (((y + 512) % 512) * 512 + ((x + 512) % 512)) * 4;
+      return (src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) / 255;
+    };
+    const strength = kind === 'water' ? 2.6 : kind === 'stone' ? 2.0 : kind === 'ground' ? 1.5 : 1.2;
+    for (let y = 0; y < 512; y++) {
+      for (let x = 0; x < 512; x++) {
+        const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength;
+        const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength;
+        const inv = 1 / Math.hypot(dx, dy, 1);
+        const o = (y * 512 + x) * 4;
+        out.data[o] = ((-dx * inv) * 0.5 + 0.5) * 255;
+        out.data[o + 1] = ((dy * inv) * 0.5 + 0.5) * 255; // OpenGL-style green-up
+        out.data[o + 2] = inv * 255;
+        out.data[o + 3] = 255;
+      }
+    }
+    nctx.putImageData(out, 0, 0);
+    const normalTex = new THREE.CanvasTexture(nc);
+    normalTex.wrapS = THREE.RepeatWrapping;
+    normalTex.wrapT = THREE.RepeatWrapping;
+    normalTex.repeat.copy(tex.repeat);
+    normalTex.anisotropy = 8;
+    tex.userData.normalMap = normalTex;
+  }
   textureCache.set(key, tex);
   return tex;
 }
@@ -414,11 +536,28 @@ const MotionCore = (() => {
     const stanceSeconds = GAIT.stance * (2 * Math.PI) / speed;
     return (travel / stanceSeconds) * scale;
   };
+  // Camera/frame shake from an impact `age` seconds ago. Amplitude grows
+  // with log(mass) so a capstone thuds more than a pebble, decays fast,
+  // and is exactly 0 before impact and after ~0.6s. Pure function of age.
+  const impactShake = (age, mass = 1) => {
+    if (age < 0 || age > 0.65) return { x: 0, y: 0 };
+    const amp = 0.028 * Math.log10(1 + Math.max(0, mass)) * Math.exp(-7.5 * age);
+    return { x: Math.sin(age * 71) * amp, y: Math.cos(age * 57) * amp * 0.75 };
+  };
+  // Secondary sway with phase lag (sails, tails, ropes, palm crowns):
+  // trails a primary oscillation instead of moving rigidly with it.
+  const swayLag = (t, freq = 1.8, lag = 0.55, amp = 0.03) => amp * Math.sin(t * freq - lag);
+  // Tiny vertical bob of a rolling body over ground unevenness, locked to
+  // distance travelled (not time) so it stays correct at any speed and
+  // is 0 when stationary.
+  const wheelBob = (distance, radius = 0.66, amp = 0.016) =>
+    amp * Math.abs(Math.sin((distance / Math.max(0.05, radius)) * 2.0));
   return {
     clamp, lerp, frac, smoothstep, easeIn, easeOut, easeInOut, anticipate,
     settle, launchEase, dropOffset, impactPulse, arcPoint, clearanceHeight,
     clearanceArcPoint, ballistic, surfaceHeight, edgePivotY, groundClampY,
     heavyEase, followThrough, rollRotation, slopePitch,
+    impactShake, swayLag, wheelBob,
     GAIT, gait, strideSpeed
   };
 })();
@@ -438,6 +577,22 @@ function getContactShadowTexture() {
   ctx.fillRect(0, 0, 128, 128);
   _contactShadowTex = new THREE.CanvasTexture(c);
   return _contactShadowTex;
+}
+
+let _softParticleTex = null;
+function getSoftParticleTexture() {
+  if (_softParticleTex) return _softParticleTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.42)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  _softParticleTex = new THREE.CanvasTexture(c);
+  return _softParticleTex;
 }
 
 const TK = {
@@ -479,6 +634,9 @@ const TK = {
     followThrough: MotionCore.followThrough,
     rollRotation: MotionCore.rollRotation,
     slopePitch: MotionCore.slopePitch,
+    impactShake: MotionCore.impactShake,
+    swayLag: MotionCore.swayLag,
+    wheelBob: MotionCore.wheelBob,
     // Gravity arc from->to; opts.height = apex above the chord.
     arc(from, to, t, opts = {}) {
       const a = TK.v3(from), b = TK.v3(to);
@@ -554,20 +712,29 @@ const TK = {
       // metalness 0: stone is a dielectric (metalness tinted/darkened it).
       // roughnessMap breaks up the highlight; scene.environment (set once
       // on the renderer scene) lights every material consistently.
-      return new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.35, roughness: 0.92, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.45 });
+      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.92, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.45 });
     },
     wood(color = '#8b5a2b') {
       const tex = getProceduralTexture('wood', color);
-      return new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.22, roughness: 0.82, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.5 });
+      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.42, 0.42), roughness: 0.82, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.5 });
     },
     metal(color = '#94a3b8', roughness = 0.22) {
-      return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.9, envMapIntensity: 1.15 });
+      // Brushed/scuffed detail in roughness+normal: bare metalness with a
+      // single roughness value reads as chrome plastic under a sun.
+      const tex = getProceduralTexture('detail');
+      return new THREE.MeshStandardMaterial({ color, roughness: Math.min(1, roughness * 1.18), roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.10, 0.10), metalness: 0.9, envMapIntensity: 1.15 });
     },
     gold(color = '#facc15') {
-      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.05, roughness: 0.24, metalness: 1.0, envMapIntensity: 1.3 });
+      const tex = getProceduralTexture('detail');
+      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.05, roughness: 0.28, roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.08, 0.08), metalness: 1.0, envMapIntensity: 1.3 });
     },
     solid(color = '#e2e8f0', roughness = 0.5) {
-      return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.0, envMapIntensity: 0.55 });
+      const tex = getProceduralTexture('detail');
+      return new THREE.MeshStandardMaterial({ color, roughness: Math.min(1, roughness * 1.2), roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.12, 0.12), metalness: 0.0, envMapIntensity: 0.55 });
+    },
+    sail(color = '#dc2626') {
+      const tex = getProceduralTexture('sail', color);
+      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.30, 0.30), roughness: 0.86, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.4, side: THREE.DoubleSide });
     },
     glass(color = '#38bdf8', opacity = 0.24) {
       return new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity, roughness: 0.08, metalness: 0.0, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 1.25, depthWrite: false, side: THREE.DoubleSide });
@@ -709,9 +876,69 @@ const TK = {
       if (pos) g.position.copy(TK.v3(pos));
       return g;
     },
-    human(color = '#38bdf8', scale = 1, hasShield = false) {
+    // Cylinder stretched between two points: rigging, guy-ropes, slings,
+    // hauling lines. Reposition per frame with the same from/to if needed.
+    rope(from, to, r = 0.035, mat) {
+      const p1 = TK.v3(from), p2 = TK.v3(to), dir = p2.clone().sub(p1);
+      const len = Math.max(0.01, dir.length());
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 7), mat || TK.mat.wood('#8a6d3b'));
+      m.position.copy(p1).add(p2).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      return TK.mesh.shadow(m);
+    },
+    // Irregular boulder: icosahedron vertices displaced by a hash of their
+    // (quantised) direction, so shared vertices move together and the
+    // shape is identical every load. Flat shading = fractured rock faces.
+    rock(r = 0.5, color = '#8d8577', pos) {
+      const geo = new THREE.IcosahedronGeometry(r, 1);
+      const posAttr = geo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < posAttr.count; i++) {
+        v.fromBufferAttribute(posAttr, i);
+        const key = Math.round(v.x / r * 40) * 73856093 ^ Math.round(v.y / r * 40) * 19349663 ^ Math.round(v.z / r * 40) * 83492791;
+        const h = seededHash(Math.abs(key) % 100000, 7);
+        v.multiplyScalar(0.76 + h * 0.42);
+        v.y *= 0.78; // settled, not a ball
+        posAttr.setXYZ(i, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
+      const mat = TK.mat.stone(color); mat.flatShading = true;
+      const m = new THREE.Mesh(geo, mat);
+      m.rotation.y = seededHash(Math.round(r * 100), 3) * Math.PI;
+      if (pos) m.position.copy(TK.v3(pos));
+      return TK.mesh.shadow(m);
+    },
+    // Broadleaf tree: tapered trunk, three offset canopy blobs with tonal
+    // variation, contact shadow, gentle canopy sway lagging the trunk.
+    tree(scale = 1, opts = {}) {
       const g = new THREE.Group();
-      const bodyMat = TK.mat.solid(color, 0.4), skinMat = TK.mat.solid('#f1c27d', 0.5);
+      const trunkMat = TK.mat.wood(opts.trunk || '#5c3a1b');
+      const trunk = TK.mesh.cyl(0.13, 0.22, 1.7, trunkMat, [0, 0.85, 0], 9);
+      trunk.rotation.z = 0.05;
+      g.add(trunk);
+      const canopy = new THREE.Group();
+      canopy.position.y = 1.65;
+      const greens = opts.greens || ['#2f6b33', '#3a7d3e', '#27592c'];
+      [[0, 0.75, 0, 0.95], [-0.62, 0.38, 0.18, 0.66], [0.58, 0.45, -0.15, 0.72], [0.08, 0.32, 0.55, 0.58]].forEach(([x, y, z, r], i) => {
+        const mat = TK.mat.solid(greens[i % greens.length], 0.85); mat.flatShading = true;
+        const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat);
+        blob.position.set(x, y, z);
+        blob.scale.y = 0.82;
+        canopy.add(TK.mesh.shadow(blob));
+      });
+      g.add(canopy);
+      g.add(TK.motion.contactShadow(0.95, 0.38));
+      g.scale.setScalar(scale);
+      const phase = seededHash(Math.round(scale * 97), 11) * 6.28;
+      g.userData.update = (t) => {
+        canopy.rotation.z = MotionCore.swayLag(t, 1.15, 0.6 + phase, 0.022);
+        canopy.rotation.x = MotionCore.swayLag(t, 0.9, 1.1 + phase, 0.016);
+      };
+      return g;
+    },
+    human(color = '#38bdf8', scale = 1, hasShield = false, opts = {}) {
+      const g = new THREE.Group();
+      const bodyMat = TK.mat.solid(color, 0.55), skinMat = TK.mat.solid(opts.skin || '#f1c27d', 0.55);
       // Articulated rig: limbs hang from hip/shoulder pivots (not their own
       // centres), with knee/elbow joints and feet. All motion happens on the
       // inner `body` group so walk() never overwrites the position/rotation
@@ -742,9 +969,10 @@ const TK = {
       body.add(upper);
       upper.add(TK.mesh.box(0.4, 0.2, 0.24, bodyMat, [0, 0.02, 0])); // pelvis bridges the hip gap
       upper.add(TK.mesh.box(0.42, 0.56, 0.25, bodyMat, [0, 0.32, 0]));
+      upper.add(TK.mesh.box(0.44, 0.09, 0.27, TK.mat.wood('#4a2c11'), [0, 0.09, 0])); // belt breaks the torso slab
       upper.add(TK.mesh.cyl(0.07, 0.08, 0.14, skinMat, [0, 0.64, 0], 10)); // neck
       upper.add(TK.mesh.sphere(0.19, skinMat, [0, 0.82, 0], 16));
-      const hair = TK.mesh.sphere(0.198, TK.mat.solid('#2b2118', 0.75), [0, 0.865, -0.018], 16);
+      const hair = TK.mesh.sphere(0.198, TK.mat.solid(opts.hair || '#2b2118', 0.8), [0, 0.865, -0.018], 16);
       hair.scale.set(1, 0.82, 1);
       upper.add(hair);
       const armL = makeArm(-0.29), armR = makeArm(0.29);
@@ -784,6 +1012,22 @@ const TK = {
         shadow.scale.setScalar(0.36 * (1 - gt.bob * a * 1.6));
         shadow.material.opacity = 0.42 * (1 + gt.bob * a * 2.2);
       };
+      // Standing idle: breathing, weight shift, arm micro-sway. Use this
+      // for stationary figures instead of walk() (which would skate).
+      const idlePhase = seededHash(Math.round(scale * 131), 5) * 6.28;
+      g.userData.idle = (t) => {
+        const breathe = Math.sin(t * 1.7 + idlePhase);
+        body.position.y = breathe * 0.008;
+        body.rotation.z = Math.sin(t * 0.55 + idlePhase) * 0.018;
+        upper.rotation.x = 0.02 + breathe * 0.012;
+        upper.rotation.y = Math.sin(t * 0.4 + idlePhase * 2) * 0.06;
+        armL.shoulder.rotation.x = Math.sin(t * 1.7 + idlePhase) * 0.045 * (hasShield ? 0.3 : 1);
+        armR.shoulder.rotation.x = -Math.sin(t * 1.7 + idlePhase) * 0.045 * (hasShield ? 0.4 : 1);
+        armL.elbow.rotation.x = -0.18 - breathe * 0.03;
+        armR.elbow.rotation.x = -0.18 + breathe * 0.03;
+        legL.hip.rotation.x = 0.03; legR.hip.rotation.x = -0.03;
+        legL.knee.rotation.x = 0.04; legR.knee.rotation.x = 0.02;
+      };
       return g;
     },
     palmTree(scale = 1) {
@@ -797,21 +1041,35 @@ const TK = {
         g.add(seg);
         px += 0.05 * i * 0.55; py += 0.55;
       }
-      const leafMat = TK.mat.solid('#15803d', 0.65);
-      const leafMat2 = TK.mat.solid('#16a34a', 0.65);
-      for (let i = 0; i < 8; i++) {
+      const leafMat = TK.mat.solid('#15803d', 0.7);
+      const leafMat2 = TK.mat.solid('#16a34a', 0.7);
+      // Crown group so fronds sway with lag while the trunk stays planted.
+      const crown = new THREE.Group();
+      crown.position.set(px, py + 0.12, 0);
+      g.add(crown);
+      // Tapered frond geometry (flattened cone, base at origin, tip +x):
+      // reads as a leaf, not a plank.
+      const frondGeo = new THREE.ConeGeometry(0.17, 1.65, 6);
+      frondGeo.rotateZ(-Math.PI / 2);
+      frondGeo.scale(1, 0.16, 1);
+      frondGeo.translate(0.8, 0, 0);
+      for (let i = 0; i < 9; i++) {
         const pivot = new THREE.Group();
-        pivot.position.set(px, py + 0.12, 0);
-        pivot.rotation.y = (i * Math.PI) / 4 + (i % 2) * 0.22;
-        const leaf = TK.mesh.box(1.5, 0.045, 0.3, i % 2 ? leafMat2 : leafMat, [0.72, 0, 0]);
-        leaf.rotation.z = -0.42 - (i % 3) * 0.1; // droop away from crown
-        pivot.add(leaf);
-        g.add(pivot);
+        pivot.rotation.y = (i * Math.PI * 2) / 9 + (i % 2) * 0.22;
+        const leaf = new THREE.Mesh(frondGeo, i % 2 ? leafMat2 : leafMat);
+        leaf.rotation.z = -0.34 - (i % 3) * 0.13; // droop away from crown
+        pivot.add(TK.mesh.shadow(leaf));
+        crown.add(pivot);
       }
-      [[0.14, -0.05, 0.1], [-0.1, -0.08, -0.12], [0.02, -0.1, 0.16]].forEach(([cx, cy, cz]) => {
-        g.add(TK.mesh.sphere(0.11, TK.mat.solid('#5c3a1b', 0.7), [px + cx, py + cy, cz], 10));
+      [[0.14, -0.17, 0.1], [-0.1, -0.2, -0.12], [0.02, -0.22, 0.16]].forEach(([cx, cy, cz]) => {
+        crown.add(TK.mesh.sphere(0.11, TK.mat.solid('#5c3a1b', 0.7), [cx, cy, cz], 10));
       });
+      g.add(TK.motion.contactShadow(0.8, 0.35));
       g.scale.setScalar(scale);
+      g.userData.update = (t) => {
+        crown.rotation.z = MotionCore.swayLag(t, 1.25, 0.7, 0.035);
+        crown.rotation.x = MotionCore.swayLag(t, 1.0, 1.3, 0.025);
+      };
       return g;
     }
   },
@@ -884,13 +1142,30 @@ const TK = {
         }
       }
       const inst = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(blockW * 0.96, blockH * 0.94, blockW * 0.96),
+        new RoundedBoxGeometry(blockW * 0.96, blockH * 0.94, blockW * 0.96, 1, 0.028),
         TK.mat.stone(opts.color || '#dfb873'),
         blocks.length
       );
       inst.castShadow = true; inst.receiveShadow = true;
       g.add(inst);
-      const capstone = TK.mesh.cone(0.62, 0.75, TK.mat.gold('#facc15'), [0, layers * blockH + 0.35, 0], 4);
+      // Per-block tonal variation (instance colour multiplies the stone
+      // texture): a real stack is never one flat colour. Deterministic.
+      {
+        const c = new THREE.Color();
+        blocks.forEach((b, i) => {
+          const h = seededHash(i * 3 + b.layer * 131, 17);
+          const tone = 0.86 + h * 0.24;
+          c.setRGB(tone, tone * (0.97 + seededHash(i, 19) * 0.05), tone * (0.92 + seededHash(i, 23) * 0.08));
+          inst.setColorAt(i, c);
+        });
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      }
+      // Capstone base side = r*sqrt(2) ~= top block width (0.72): the old
+      // r=0.62 overhung the top course on every side.
+      const capstone = TK.mesh.cone(0.52, 0.75, TK.mat.gold('#facc15'), [0, layers * blockH + 0.35, 0], 4);
+      const capDust = TK.fx.dustBurst([0, layers * blockH + 0.06, 0], 1.5, '#e8d5a8');
+      const baseDust = TK.fx.dustBurst([0, 0.12, 0], 3.2, '#e0c896');
+      g.add(capDust, baseDust);
       capstone.rotation.y = Math.PI / 4;
       g.add(capstone);
       const dummy = new THREE.Object3D();
@@ -915,6 +1190,9 @@ const TK = {
           // Centre shifts with squash so the block's bottom stays planted
           // on the layer below instead of sinking into it.
           dummy.position.set(b.px, Math.max(b.py, y) + (squashY - 1) * blockH * 0.47, b.pz);
+          // Slight yaw while falling that aligns exactly at contact:
+          // dropped blocks are never perfectly registered mid-air.
+          dummy.rotation.set(0, q > 0 && q < 1 ? (1 - q) * (seededHash(Math.round((b.px + 9) * 40) + Math.round((b.pz + 9) * 7), 29) - 0.5) * 0.07 : 0, 0);
           if (q <= 0) dummy.scale.setScalar(0.0001);
           else {
             // Grow in over the first slice of the fall instead of popping
@@ -934,6 +1212,10 @@ const TK = {
         const capSquashY = 1 - capPulse * 0.08;
         capstone.position.y = Math.max(capY, capY + MotionCore.dropOffset(capQ, 5.5)) + (capSquashY - 1) * 0.375;
         capstone.scale.set(1 + capPulse * 0.05, capSquashY, 1 + capPulse * 0.05);
+        // Dust only on contact: capstone landing (capQ=1 at p=0.90) and a
+        // low base puff as the stack completes. Age in approx. seconds.
+        capDust.userData.update((p - 0.90) * 5.2);
+        baseDust.userData.update((p - 0.86) * 5.2);
       };
       g.userData.animateStack(1);
       return g;
@@ -943,75 +1225,144 @@ const TK = {
       const g = new THREE.Group();
       const woodMain = TK.mat.wood('#8b5a2b'), woodDark = TK.mat.wood('#5c3a1b');
       const bodyMat = opts.xray ? TK.mat.glass('#f59e0b', 0.24) : woodMain;
-      g.add(TK.mesh.box(4.6, 0.32, 2.6, woodDark, [0, 0.58, 0]));
+      // Inner body group carries roll bob/creak; wheels + axles stay
+      // planted on the ground (animateRoll never lifts a wheel).
+      const body = new THREE.Group();
+      g.add(body);
+      body.add(TK.mesh.box(4.6, 0.32, 2.6, woodDark, [0, 0.58, 0]));
       const wheels = [];
       // Outer tyre radius = rim 0.56 + tube 0.099; centre at that height
-      // so wheels touch the ground instead of sinking 8cm into it, and
+      // so wheels touch the ground instead of sinking into it, and
       // wheelRadius matches for slip-free rolling (distance / radius).
-      [[-1.6, -1.32], [1.6, -1.32], [-1.6, 1.32], [1.6, 1.32]].forEach(([wx, wz]) => {
+      // Wheels sit OUTBOARD of the platform (half-depth 1.3): at the old
+      // z=+-1.32 the hub/spokes interpenetrated the platform edge.
+      [[-1.6, -1.5], [1.6, -1.5], [-1.6, 1.5], [1.6, 1.5]].forEach(([wx, wz]) => {
         const w = TK.mesh.wheel(0.56, 0.22, 8, woodDark, [wx, 0.66, wz]);
         wheels.push(w);
         g.add(w);
       });
+      [-1.6, 1.6].forEach(ax => {
+        g.add(TK.mesh.cyl(0.09, 0.09, 3.1, woodDark, [ax, 0.66, 0], 10).rotateX(Math.PI / 2)); // axle
+      });
       g.userData.wheels = wheels;
       g.userData.wheelRadius = 0.66;
       [[-1.25, -0.82], [1.25, -0.82], [-1.25, 0.82], [1.25, 0.82]].forEach(([lx, lz]) => {
-        g.add(TK.mesh.box(0.52, 2.2, 0.52, woodDark, [lx, 1.72, lz]));
+        body.add(TK.mesh.box(0.52, 2.2, 0.52, woodDark, [lx, 1.72, lz]));
+      });
+      // Cross-braces between legs (siege timber, not table legs)
+      [-0.82, 0.82].forEach(lz => {
+        body.add(TK.mesh.rope([-1.25, 0.85, lz], [1.25, 2.55, lz], 0.07, woodDark));
+        body.add(TK.mesh.rope([-1.25, 2.55, lz], [1.25, 0.85, lz], 0.07, woodDark));
       });
       const belly = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.38, 3.9, 20), bodyMat);
       belly.rotation.z = Math.PI / 2; belly.position.set(0, 3.35, 0);
-      g.add(belly);
+      body.add(belly);
+      // Rounded chest/rump so the barrel caps do not read as flat discs.
+      [-1.92, 1.92].forEach(cx => {
+        const cap = TK.mesh.sphere(1.34, bodyMat, [cx, 3.35, 0], 20);
+        cap.scale.set(0.42, 1, 1);
+        body.add(cap);
+      });
       for (let x = -1.7; x <= 1.7; x += 0.68) {
         const rib = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.06, 10, 28), woodDark);
         rib.rotation.y = Math.PI / 2; rib.position.set(x, 3.35, 0);
-        g.add(rib);
+        body.add(rib);
       }
+      // Belly hatch outline on the camera side (+z): the famous door.
+      const hatch = TK.mesh.box(1.15, 1.35, 0.07, woodDark, [-0.15, 3.05, 1.34]);
+      hatch.rotation.x = 0.18;
+      body.add(hatch);
       const neck = TK.mesh.box(0.95, 2.2, 0.85, bodyMat, [1.65, 4.6, 0]); neck.rotation.z = -0.35;
       const head = TK.mesh.box(1.45, 0.82, 0.82, bodyMat, [2.32, 5.55, 0]); head.rotation.z = -0.25;
       const earL = TK.mesh.cone(0.16, 0.45, woodDark, [1.95, 6.1, -0.28], 6);
       const earR = TK.mesh.cone(0.16, 0.45, woodDark, [1.95, 6.1, 0.28], 6);
-      const tail = TK.mesh.box(0.35, 1.8, 0.45, woodDark, [-2.1, 2.7, 0]); tail.rotation.z = 0.35;
       const mane = TK.mesh.box(0.28, 2.1, 0.2, woodDark, [1.28, 4.85, 0]); mane.rotation.z = -0.35;
       const muzzle = TK.mesh.box(0.7, 0.55, 0.6, bodyMat, [2.95, 5.32, 0]); muzzle.rotation.z = -0.25;
-      g.add(neck, head, earL, earR, tail, mane, muzzle);
+      body.add(neck, head, earL, earR, mane, muzzle);
+      // Eyes + nostrils: small dark insets that make the head read.
+      [-0.43, 0.43].forEach(ez => {
+        body.add(TK.mesh.sphere(0.075, TK.mat.solid('#1c1005', 0.35), [2.62, 5.72, ez], 10));
+        body.add(TK.mesh.sphere(0.055, TK.mat.solid('#1c1005', 0.4), [3.24, 5.22, ez * 0.55], 8));
+      });
+      // Tail on a pivot at its root so it can sway with lag (rotating the
+      // centred box used to swing its top through the rump).
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(-2.25, 3.6, 0);
+      const tail = TK.mesh.box(0.32, 1.9, 0.42, woodDark, [-0.18, -0.85, 0]);
+      tailPivot.add(tail);
+      tailPivot.rotation.z = 0.22;
+      body.add(tailPivot);
       if (opts.xray) {
-        g.add(TK.mesh.box(3.6, 0.14, 2.0, woodDark, [0, 2.42, 0]));
+        body.add(TK.mesh.box(3.6, 0.14, 2.0, woodDark, [0, 2.42, 0]));
         for (let i = 0; i < 10; i++) {
           const s = TK.mesh.human('#dc2626', 0.6, true);
           s.position.set(-1.3 + Math.floor(i / 2) * 0.65, 2.48, i % 2 === 0 ? -0.42 : 0.42);
-          g.add(s);
+          body.add(s);
         }
-        g.add(TK.mesh.box(1.1, 0.12, 1.1, TK.mat.glow('#ef4444', 1.3), [0, 2.34, 0]));
+        body.add(TK.mesh.box(1.1, 0.12, 1.1, TK.mat.glow('#ef4444', 1.3), [0, 2.34, 0]));
       }
       TK.mesh.shadow(g); // belly/ribs are raw meshes: give them shadows too (glass/blobs excluded)
+      // Roll by DISTANCE travelled: slip-free wheels, body bob locked to
+      // wheel rotation, tail/head lag. Pure function of distance.
+      g.userData.animateRoll = (distance) => {
+        const rot = MotionCore.rollRotation(distance, g.userData.wheelRadius);
+        wheels.forEach(w => { w.rotation.z = rot; });
+        body.position.y = MotionCore.wheelBob(distance, g.userData.wheelRadius, 0.02);
+        body.rotation.z = Math.sin(distance * 1.7) * 0.006; // timber creak pitch
+        body.rotation.x = Math.sin(distance * 1.3 + 0.8) * 0.005;
+        tailPivot.rotation.z = 0.22 + Math.sin(distance * 2.1 - 0.9) * 0.07;
+        tailPivot.rotation.x = Math.sin(distance * 1.6 - 0.5) * 0.05;
+      };
+      g.userData.animateRoll(0);
       return g;
     },
 
     trebuchet() {
       const g = new THREE.Group();
+      // Inner frame carries recoil shake; scene position stays untouched.
+      const frame = new THREE.Group();
+      g.add(frame);
       const timber = TK.mat.wood('#7c4a21'), iron = TK.mat.metal('#475569', 0.3);
-      g.add(TK.mesh.box(5.2, 0.35, 3.0, timber, [0, 0.2, 0]));
+      frame.add(TK.mesh.box(5.2, 0.35, 3.0, timber, [0, 0.2, 0]));
       [-1.05, 1.05].forEach(z => {
-        g.add(TK.mesh.box(0.34, 4.3, 0.34, timber, [0, 2.25, z]));
-        g.add(TK.mesh.box(0.28, 4.5, 0.28, timber, [-1.15, 2.2, z]).rotateZ(-0.46));
-        g.add(TK.mesh.box(0.28, 4.5, 0.28, timber, [1.15, 2.2, z]).rotateZ(0.46));
+        frame.add(TK.mesh.box(0.34, 4.3, 0.34, timber, [0, 2.25, z]));
+        frame.add(TK.mesh.box(0.28, 4.5, 0.28, timber, [-1.15, 2.2, z]).rotateZ(-0.46));
+        frame.add(TK.mesh.box(0.28, 4.5, 0.28, timber, [1.15, 2.2, z]).rotateZ(0.46));
+        // Rope lashings from axle height down to the base corners.
+        frame.add(TK.mesh.rope([0, 3.9, z], [-2.35, 0.42, z], 0.035));
+        frame.add(TK.mesh.rope([0, 3.9, z], [2.35, 0.42, z], 0.035));
       });
-      g.add(TK.mesh.cyl(0.18, 0.18, 2.6, iron, [0, 4.1, 0], 16).rotateX(Math.PI / 2));
+      // Iron bands on the uprights
+      [-1.05, 1.05].forEach(z => [1.1, 3.3].forEach(y => {
+        frame.add(TK.mesh.box(0.4, 0.14, 0.4, iron, [0, y, z]));
+      }));
+      frame.add(TK.mesh.cyl(0.18, 0.18, 2.6, iron, [0, 4.1, 0], 16).rotateX(Math.PI / 2));
       const armPivot = new THREE.Group();
       armPivot.position.set(0, 4.1, 0);
-      g.add(armPivot);
-      armPivot.add(TK.mesh.box(6.8, 0.32, 0.32, timber, [-1.5, 0, 0]));
+      frame.add(armPivot);
+      const armMesh = TK.mesh.box(6.8, 0.32, 0.32, timber, [-1.5, 0, 0]);
+      armPivot.add(armMesh);
+      armPivot.add(TK.mesh.box(0.5, 0.44, 0.44, iron, [0, 0, 0])); // axle hub
       const bucket = new THREE.Group();
       bucket.position.set(1.7, 0, 0);
       bucket.add(TK.mesh.box(1.25, 1.5, 1.25, timber, [0, -1.15, 0]));
       bucket.add(TK.mesh.box(1.3, 0.16, 1.3, iron, [0, -0.5, 0]));
+      // Visible fill: the counterweight is rocks/earth, not a solid block.
+      [[-0.3, -0.38, -0.25, 0.34], [0.28, -0.36, 0.2, 0.38], [0.02, -0.3, -0.32, 0.3], [-0.15, -0.28, 0.34, 0.28]].forEach(([x, y, z, r]) => {
+        bucket.add(TK.mesh.rock(r, '#6b6257', [x, y, z]));
+      });
       armPivot.add(bucket);
       // Projectile lives in trebuchet space (not on the arm) so it can leave
       // the sling: before release it is placed on the arm analytically,
       // after release it flies a gravity arc, bounces and rolls to a stop.
-      const projectile = TK.mesh.sphere(0.44, TK.mat.glow('#f97316', 1.4), [-4.8, 3.7, 0], 16);
-      g.add(projectile);
+      const projectile = TK.mesh.rock(0.46, '#7d7264', [-4.8, 3.7, 0]);
+      frame.add(projectile);
       const projShadow = TK.motion.groundShadow(projectile, { radius: 0.55, opacity: 0.45 });
+      // Sling rope from arm tip to the stone (visible until release).
+      const sling = TK.mesh.rope([-4.9, 4.1, 0], [-4.8, 3.7, 0], 0.032);
+      frame.add(sling);
+      const landDust = TK.fx.dustBurst([0, 0.1, 0], 1.6, '#c9b48c');
+      frame.add(landDust);
       const RELEASE_ANGLE = 0.65;
       const armPoint = (angle) => {
         const th = -angle, lx = -4.8, ly = -0.4;
@@ -1034,10 +1385,23 @@ const TK = {
         // Counterweight bucket hangs from its pivot and lags the arm a little.
         const swingVel = MotionCore.launchEase(q + 0.01) - swing;
         bucket.rotation.z = angle - TK.clamp(swingVel * 6, -0.16, 0.16);
+        // Arm flex under load: bends back while accelerating, whips
+        // forward at release (sign follows swing velocity).
+        armMesh.rotation.z = TK.clamp(swingVel * 2.2, -0.05, 0.05);
         if (angle < RELEASE_ANGLE) {
           const pos = armPoint(angle);
           projectile.position.set(pos[0], pos[1], pos[2]);
+          sling.visible = true;
+          // Re-aim the sling rope arm-tip -> stone.
+          const tip = armPoint(angle); tip[1] += 0.4;
+          const mid = [(tip[0] + pos[0]) / 2, (tip[1] + pos[1]) / 2, 0];
+          sling.position.set(mid[0], mid[1], 0);
+          sling.scale.y = Math.max(0.2, Math.hypot(tip[0] - pos[0], tip[1] - pos[1]) / 0.41);
+          sling.rotation.z = Math.atan2(tip[0] - pos[0], tip[1] - pos[1]) * -1;
+          landDust.userData.update(-1);
+          frame.position.set(0, 0, 0);
         } else {
+          sling.visible = false;
           // Seconds since release, approximated from shot progress so the
           // flight stays a pure function of p (scrub/export safe).
           const qRel = 0.18 + 0.64 * Math.pow((RELEASE_ANGLE + 0.52) / 1.47, 1 / 2.4);
@@ -1045,6 +1409,12 @@ const TK = {
           const flight = MotionCore.ballistic(releasePos, releaseVel, dt, { radius: 0.44, bounce: 0.15 });
           projectile.position.set(flight.pos[0], flight.pos[1], flight.pos[2]);
           projectile.rotation.z = MotionCore.rollRotation(flight.pos[0] - releasePos[0], 0.44);
+          // Frame recoil at release + dust where the stone first lands.
+          const shake = MotionCore.impactShake(dt, 900);
+          frame.position.set(shake.x * 0.5, Math.abs(shake.y) * 0.35, 0);
+          const land = MotionCore.ballistic(releasePos, releaseVel, flight.impactTime || 0, { radius: 0.44, bounce: 0.15 });
+          landDust.position.set(land.pos[0], 0.1, 0);
+          landDust.userData.update(dt - (flight.impactTime || 0));
         }
         projShadow.userData.update(0);
       };
@@ -1060,6 +1430,19 @@ const TK = {
       pivot.add(TK.mesh.cyl(0.28, 0.52, 5.2, stone, [0, 2.6, 0], 4).rotateY(Math.PI / 4));
       pivot.add(TK.mesh.cone(0.4, 0.65, TK.mat.gold('#facc15'), [0, 5.5, 0], 4).rotateY(Math.PI / 4));
       g.add(TK.mesh.box(1.6, 0.5, 1.6, TK.mat.stone('#94a3b8'), [0, 0.25, 0]));
+      // Hauling ropes from the shaft to ground anchors, re-aimed per frame
+      // (a rope parented to the pivot would sweep its anchor through air).
+      const ropeA = TK.mesh.rope([0, 4, 0], [3.4, 0.05, 1.6], 0.035);
+      const ropeB = TK.mesh.rope([0, 4, 0], [3.4, 0.05, -1.6], 0.035);
+      const raiseDust = TK.fx.dustBurst([0, 0.12, 0], 1.8, '#d9c49a');
+      g.add(ropeA, ropeB, raiseDust);
+      const aimRope = (rope, from, to) => {
+        const dir = new THREE.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        const len = Math.max(0.01, dir.length());
+        rope.position.set((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2);
+        rope.scale.set(1, len / rope.geometry.parameters.height, 1);
+        rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      };
       g.userData.animateRaise = (p) => {
         // Haul up with a slight overshoot past vertical, then settle back:
         // heavy things do not stop dead on the mark. Pivot height tracks
@@ -1069,6 +1452,11 @@ const TK = {
         pivot.rotation.z = rot;
         const s = Math.sin(Math.abs(rot));
         pivot.position.y = 0.46 * s + 0.5 * (1 - s);
+        // Shaft attach point (local [0,4.3,0] rotated by pivot) -> anchors.
+        const ax = -Math.sin(rot) * 4.3, ay = pivot.position.y + Math.cos(rot) * 4.3;
+        aimRope(ropeA, [ax, ay, 0], [3.4, 0.05, 1.6]);
+        aimRope(ropeB, [ax, ay, 0], [3.4, 0.05, -1.6]);
+        raiseDust.userData.update((p - 0.93) * 6); // dust as it seats home
       };
       g.userData.animateRaise(0);
       return g;
@@ -1082,62 +1470,137 @@ const TK = {
       const hull = new THREE.Group();
       g.add(hull);
       hull.add(TK.mesh.boatHull(len, 2.2, 1.2, wood, [0, 0.3, 0]));
-      hull.add(TK.mesh.box(len * 0.62, 0.1, 1.5, TK.mat.wood('#8b5a2b'), [0, 1.62, 0])); // deck the shields sit against
+      // Keel plank + gunwale rails so the hull edge reads against water.
+      hull.add(TK.mesh.box(len * 0.66, 0.12, 0.22, TK.mat.wood('#4a2c11'), [0, 0.16, 0]));
+      [-0.72, 0.72].forEach(z => {
+        hull.add(TK.mesh.box(len * 0.62, 0.1, 0.14, TK.mat.wood('#4a2c11'), [0, 1.58, z]));
+      });
+      hull.add(TK.mesh.box(len * 0.62, 0.1, 1.5, TK.mat.wood('#8b5a2b'), [0, 1.62, 0])); // deck
       hull.add(TK.mesh.cyl(0.11, 0.14, 4.8, wood, [0, 2.7, 0], 12));
-      const sailMat = TK.mat.solid(opts.sailColor || '#dc2626', 0.65);
-      hull.add(TK.mesh.box(0.1, 2.7, 2.9, sailMat, [0.22, 3.1, 0]));
-      // Alternating sail stripes + yardarms: flat red slab -> woven sail.
-      [-1.08, -0.36, 0.36, 1.08].forEach(z => {
-        hull.add(TK.mesh.box(0.115, 2.66, 0.34, TK.mat.solid('#f1f5f9', 0.7), [0.22, 3.1, z]));
+      // Billowing striped sail: segmented plane, vertices displaced by a
+      // belly curve + travelling ripple in animateRow (deterministic in t).
+      const sailGroup = new THREE.Group();
+      sailGroup.position.set(0.22, 3.1, 0);
+      hull.add(sailGroup);
+      const sailGeo = new THREE.PlaneGeometry(2.9, 2.7, 14, 10);
+      sailGeo.rotateY(Math.PI / 2); // width now along z, normal along x
+      const sailBase = sailGeo.attributes.position.array.slice();
+      const sail = new THREE.Mesh(sailGeo, TK.mat.sail(opts.sailColor || '#dc2626'));
+      sailGroup.add(TK.mesh.shadow(sail));
+      [1.38, -1.36].forEach(y => {
+        sailGroup.add(TK.mesh.cyl(0.045, 0.045, 3.15, wood, [0, y, 0], 8).rotateX(Math.PI / 2));
       });
-      [4.48, 1.74].forEach(y => {
-        hull.add(TK.mesh.cyl(0.045, 0.045, 3.15, wood, [0.22, y, 0], 8).rotateX(Math.PI / 2));
+      // Rigging: masthead to bow/stern, sail corners to deck.
+      hull.add(TK.mesh.rope([0, 5.05, 0], [len * 0.46, 1.55, 0], 0.028));
+      hull.add(TK.mesh.rope([0, 5.05, 0], [-len * 0.46, 1.55, 0], 0.028));
+      [-1.42, 1.42].forEach(z => {
+        hull.add(TK.mesh.rope([0.22, 1.78, z], [-len * 0.34, 1.6, z * 0.45], 0.026));
       });
+      // Pennant at the masthead, fluttering with lag.
+      const flagPivot = new THREE.Group();
+      flagPivot.position.set(0, 5.12, 0);
+      const flag = TK.mesh.box(0.85, 0.2, 0.03, TK.mat.solid(opts.sailColor || '#dc2626', 0.7), [-0.44, 0, 0]);
+      flagPivot.add(flag);
+      hull.add(flagPivot);
+      // Dragon-head prow post (stylised curl) at the bow.
+      const prow = TK.mesh.cyl(0.07, 0.11, 1.5, wood, [len * 0.47, 1.85, 0], 9);
+      prow.rotation.z = -0.5;
+      hull.add(prow);
+      hull.add(TK.mesh.sphere(0.17, TK.mat.gold('#b45309'), [len * 0.47 + 0.36, 2.52, 0], 12));
       const oars = [];
       for (let i = -3; i <= 3; i++) {
-        [-0.95, 0.95].forEach(side => {
-          hull.add(TK.mesh.cyl(0.28, 0.28, 0.06, TK.mat.gold('#f59e0b'), [i * 0.75, 0.95, side], 16).rotateX(Math.PI / 2));
+        [-0.82, 0.82].forEach(side => {
+          // Shields ON the gunwale (hull half-width ~0.72 at deck height;
+          // the old z=+-0.95 floated them clear of the hull).
+          const shield = TK.mesh.cyl(0.28, 0.28, 0.06, TK.mat.gold('#f59e0b'), [i * 0.75, 1.28, side], 16);
+          shield.rotation.x = Math.PI / 2;
+          hull.add(shield);
+          hull.add(TK.mesh.sphere(0.09, TK.mat.metal('#475569'), [i * 0.75, 1.28, side + Math.sign(side) * 0.05], 10));
           // Oar pivots at the gunwale (geometry offset), blade outboard.
           const pivot = new THREE.Group();
-          pivot.position.set(i * 0.75, 0.95, side);
+          pivot.position.set(i * 0.75, 1.18, side);
           const oar = TK.mesh.cyl(0.03, 0.04, 2.2, wood, [0, -1.1, 0], 8);
           pivot.add(oar);
+          const blade = TK.mesh.box(0.05, 0.62, 0.2, wood, [0, -2.32, 0]);
+          pivot.add(blade);
           pivot.rotation.x = side > 0 ? 0.95 : -0.95;
           hull.add(pivot);
           oars.push({ pivot, side });
         });
       }
+      // Foam collar at the waterline + wake streak astern: sells buoyancy
+      // and forward motion even when the hull itself barely translates.
+      const foamMat = new THREE.MeshBasicMaterial({
+        map: getSoftParticleTexture(), color: 0xe0f2fe, transparent: true,
+        opacity: 0.4, depthWrite: false
+      });
+      const foam = new THREE.Mesh(new THREE.PlaneGeometry(len * 1.08, 2.5), foamMat);
+      foam.rotation.x = -Math.PI / 2;
+      foam.position.y = 0.07;
+      foam.renderOrder = 2;
+      g.add(foam);
+      const wake = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.5), foamMat.clone());
+      wake.rotation.x = -Math.PI / 2;
+      wake.position.set(-len * 0.62, 0.06, 0);
+      wake.renderOrder = 2;
+      g.add(wake);
       g.userData.animateRow = (t) => {
         // Heave + pitch + roll at incommensurate rates, plus a surge tied
         // to the rowing drive so the hull answers each stroke.
-        const u0 = MotionCore.frac(t * 0.55);
-        hull.position.y = Math.sin(t * 1.8) * 0.07 + Math.sin(t * 3.1) * 0.02;
-        hull.position.x = Math.sin(u0 * Math.PI * 2) * 0.05;
-        hull.rotation.z = Math.sin(t * 2.2) * 0.04;
-        hull.rotation.x = Math.cos(t * 1.8) * 0.03;
-        // Rowing cycle: fast drive through the water, slower recovery with
-        // blades lifted clear (rotation.x eases off during recovery).
         const u = MotionCore.frac(t * 0.55);
         const drive = u < 0.42 ? MotionCore.easeIn(u / 0.42, 1.6) : 1 - MotionCore.easeInOut((u - 0.42) / 0.58);
+        hull.position.y = Math.sin(t * 1.8) * 0.07 + Math.sin(t * 3.1) * 0.02;
+        hull.position.x = (drive - 0.5) * 0.14; // surge through the drive, check on recovery
+        hull.rotation.z = Math.sin(t * 2.2) * 0.04;
+        hull.rotation.x = Math.cos(t * 1.8) * 0.03;
+        // Sail belly breathes with gusts and lags the hull roll.
+        const belly = 0.34 + Math.sin(t * 1.35) * 0.07 + drive * 0.03;
+        const posAttr = sailGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          const by = sailBase[i * 3 + 1], bz = sailBase[i * 3 + 2];
+          const uW = 1 - Math.pow(bz / 1.45, 2);          // 1 at centre, 0 at edges
+          const vH = Math.sin(((by / 2.7) + 0.5) * Math.PI); // 0 at yards, 1 mid-height
+          posAttr.setX(i, belly * Math.max(0, uW) * vH + Math.sin(bz * 3.2 - t * 4.2 + by * 1.5) * 0.028 * vH);
+        }
+        posAttr.needsUpdate = true;
+        sailGeo.computeVertexNormals();
+        sailGroup.rotation.x = MotionCore.swayLag(t, 1.8, 0.65, 0.022);
+        flagPivot.rotation.y = Math.sin(t * 5.2) * 0.28;
+        flagPivot.rotation.z = Math.sin(t * 7.1) * 0.1;
+        // Rowing cycle: fast drive through the water, slower recovery with
+        // blades lifted clear (rotation.x eases off during recovery).
         const lift = u < 0.42 ? 0 : Math.sin(((u - 0.42) / 0.58) * Math.PI) * 0.22;
         oars.forEach((o) => {
           o.pivot.rotation.z = (drive - 0.5) * 0.7;
           // Recovery lift INCREASES |rotation.x| (blade swings up/out of
           // the water); subtracting it drove blades deeper instead.
-          o.pivot.rotation.x = (o.side > 0 ? 1 : -1) * (0.95 + lift);
+          o.pivot.rotation.x = Math.sign(o.side) * (0.95 + lift);
         });
+        // Foam pulses with each drive; wake stretches behind the stern.
+        foam.material.opacity = 0.30 + drive * 0.20;
+        foam.position.y = 0.07 + hull.position.y * 0.35; // partly follows heave
+        wake.material.opacity = 0.16 + drive * 0.22;
+        wake.scale.x = 0.85 + drive * 0.4;
       };
+      g.userData.animateRow(0);
       return g;
     },
 
     castleWall(opts = {}) {
       const g = new THREE.Group(), rows = opts.rows || 8, cols = opts.cols || 8;
-      const bw = 0.88, bh = 0.52, bd = 0.75, mat = TK.mat.stone(opts.color || '#cbd5e1'), bricks = [];
+      const bw = 0.88, bh = 0.52, bd = 0.75, bricks = [];
+      // Four shared stone tints: courses vary like real masonry without
+      // paying for a material per brick.
+      const baseCol = new THREE.Color(opts.color || '#cbd5e1');
+      const mats = [0.88, 0.96, 1.04, 1.1].map(f => {
+        const c = baseCol.clone().multiplyScalar(f);
+        return TK.mat.stone('#' + c.getHexString());
+      });
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const x0 = opts.x ?? 1.5, y0 = r * bh + bh / 2, z0 = (c - (cols - 1) / 2) * bw;
           const dist = Math.hypot(y0 - 2.3, z0);
-          const m = TK.mesh.box(bd, bh * 0.95, bw * 0.95, mat, [x0, y0, z0]);
+          const m = TK.mesh.box(bd, bh * 0.95, bw * 0.95, mats[Math.floor(seededHash(r * 31 + c * 7, 13) * 4) % 4], [x0, y0, z0]);
           g.add(m);
           const hit = dist < 2.25, force = Math.max(0, (2.4 - dist) * 4.2);
           bricks.push({
@@ -1169,7 +1632,10 @@ const TK = {
         const below = bricks.find(o => o.hit && Math.abs(o.z0 - b.z0) < 0.01 && o.y0 < b.y0 - 0.01);
         if (below) b.drop = bh * 0.92;
       });
+      const impactDust = TK.fx.dustBurst([(opts.x ?? 1.5) + 0.5, 1.1, 0], 2.6, '#c8bfae');
+      g.add(impactDust);
       g.userData.animateImpact = (p, impactAt = 0.35) => {
+        impactDust.userData.update(p < impactAt ? -1 : (p - impactAt) * 2.8);
         if (p < impactAt) {
           bricks.forEach(b => { b.mesh.position.set(b.x0, b.y0, b.z0); b.mesh.rotation.set(0, 0, 0); });
         } else {
@@ -1225,6 +1691,12 @@ const TK = {
       flame.rotation.x = Math.PI;
       g.add(flame);
       const rocketShadow = TK.motion.groundShadow(g, { radius: 1.15, opacity: 0.5 });
+      const padSmoke = TK.fx.smoke([1.1, 0.25, 0.4], 1.15, '#cbd5e1');
+      const padDust = TK.fx.dustBurst([0, 0.15, 0], 2.4, '#b8a88e');
+      // Smoke/dust belong to the PAD, not the rocket: parented to g they
+      // would rise with it, so they are added to g's parent on first use
+      // (same pattern as the ground shadow below).
+      let padFxAttached = false;
       g.userData.animateLaunch = (localT, p) => {
         // Ignition hold: shudder on the pad, then accelerating ascent.
         // (Position is on the returned group, as before, for compatibility.)
@@ -1236,6 +1708,12 @@ const TK = {
         // Anchor flame top at the nozzle (y=0.3) as it flickers in length.
         flame.position.y = 0.3 - 0.9 * flame.scale.y;
         flame.visible = p > 0.015;
+        if (g.parent && !padFxAttached) { g.parent.add(padSmoke, padDust); padFxAttached = true; }
+        if (padFxAttached) {
+          padSmoke.visible = p > 0.02 && p < 0.75;
+          if (padSmoke.visible) padSmoke.userData.update(localT);
+          padDust.userData.update(p > 0.02 ? Math.min(1.3, p * 2.2) : -1);
+        }
         if (rocketShadow.parent === g.parent && g.parent) rocketShadow.userData.update(0);
         else if (g.parent && !rocketShadow.parent) { g.parent.add(rocketShadow); rocketShadow.userData.update(0); }
       };
@@ -1311,24 +1789,83 @@ const TK = {
       };
       return g;
     },
-    crowd(count = 16, radius = 4.8, color = '#f59e0b', scale = 0.35, hasShield = false) {
+    // Restrained impact dust: seeded particles with analytic drag, so
+    // update(ageSeconds) is a pure function of age (scrub/export safe).
+    // age < 0 or > life hides it. Scale ~ impact mass/size.
+    dustBurst(pos = [0, 0.1, 0], scale = 1, color = '#d6c29a') {
+      const N = 42;
+      const positions = new Float32Array(N * 3);
+      const seeds = [];
+      for (let i = 0; i < N; i++) {
+        const a = seededHash(i, 31) * Math.PI * 2;
+        const speed = (0.55 + seededHash(i, 37) * 1.5) * scale;
+        seeds.push({
+          vx: Math.cos(a) * speed, vz: Math.sin(a) * speed,
+          vy: (0.35 + seededHash(i, 41) * 1.05) * scale,
+          life: 0.75 + seededHash(i, 43) * 0.65
+        });
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color, size: 0.34 * scale, map: getSoftParticleTexture(),
+        transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true
+      });
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      points.renderOrder = 3;
+      const g = new THREE.Group();
+      g.add(points);
+      g.position.copy(TK.v3(pos));
+      g.userData.update = (age) => {
+        if (age < 0 || age > 1.45) { g.visible = false; return; }
+        g.visible = true;
+        const drag = 2.4;
+        const spread = (1 - Math.exp(-drag * age)) / drag;
+        for (let i = 0; i < N; i++) {
+          const sd = seeds[i];
+          const u = Math.min(1, age / sd.life);
+          positions[i * 3] = sd.vx * spread;
+          // rises, stalls, settles back toward the ground; never below it
+          positions[i * 3 + 1] = Math.max(0.02, sd.vy * spread - 0.55 * scale * age * age + 0.12 * scale * u);
+          positions[i * 3 + 2] = sd.vz * spread;
+        }
+        geo.attributes.position.needsUpdate = true;
+        mat.opacity = 0.5 * Math.sin(Math.min(1, age / 1.3) * Math.PI) * Math.min(1, age * 14);
+        mat.size = (0.30 + age * 0.55) * scale; // puffs expand as they thin
+      };
+      g.userData.update(-1);
+      return g;
+    },
+    crowd(count = 16, radius = 4.8, color = '#f59e0b', scale = 0.35, hasShield = false, opts = {}) {
       const g = new THREE.Group(), people = [];
+      // opts.radiusZ: elliptical path, so a crowd can ring a long object
+      // (Trojan horse, ship) without walking through it. opts.center too.
+      const radiusZ = opts.radiusZ || radius;
+      const cx = (opts.center && opts.center[0]) || 0, cz = (opts.center && opts.center[2]) || 0;
+      const skins = ['#f1c27d', '#c68642', '#8d5524', '#ffdbac', '#e0ac69'];
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2;
-        const h = TK.mesh.human(i % 2 === 0 ? color : '#e2e8f0', scale, hasShield);
-        h.position.set(Math.cos(a) * radius, 0, Math.sin(a) * radius);
-        h.rotation.y = -a;
+        const h = TK.mesh.human(i % 2 === 0 ? color : '#e2e8f0', scale, hasShield,
+          { skin: skins[i % skins.length], hair: i % 3 === 0 ? '#111827' : '#2b2118' });
+        h.position.set(cx + Math.cos(a) * radius, 0, cz + Math.sin(a) * radiusZ);
+        h.rotation.y = Math.atan2(-Math.sin(a) * radius, Math.cos(a) * radiusZ);
         g.add(h);
         people.push(h);
       }
-      // Walk AROUND the circle at stride-matched speed: marching in place
+      // Walk AROUND the path at stride-matched speed: marching in place
       // with a walking gait is pure foot skating. Deterministic in t.
+      // Gait phase is driven by arc length travelled (Ramanujan perimeter
+      // approximation for the ellipse), not raw t, so feet stay planted.
       const groundSpeed = TK.motion.strideSpeed(scale, 7);
+      const perimeter = Math.PI * (3 * (radius + radiusZ) - Math.sqrt((3 * radius + radiusZ) * (radius + 3 * radiusZ)));
       g.userData.walk = (t) => people.forEach((p, i) => {
-        const a = (i / count) * Math.PI * 2 + (t * groundSpeed) / Math.max(0.5, radius);
-        p.position.set(Math.cos(a) * radius, 0, Math.sin(a) * radius);
-        p.rotation.y = -a; // tangent to the circle = facing travel direction
-        p.userData.walk(t + i * 0.25, 7);
+        const travelled = t * groundSpeed;
+        const a = (i / count) * Math.PI * 2 + (travelled / Math.max(1, perimeter)) * Math.PI * 2;
+        p.position.set(cx + Math.cos(a) * radius, 0, cz + Math.sin(a) * radiusZ);
+        // tangent heading (derivative of the ellipse), facing +Z local
+        p.rotation.y = Math.atan2(-Math.sin(a) * radius, Math.cos(a) * radiusZ);
+        p.userData.walk(travelled / groundSpeed + i * 0.25, 7);
       });
       return g;
     }
@@ -1493,7 +2030,7 @@ window.SCENE = {
 BUILT-IN TOONKIT (\`TK\`) HIGH-DETAIL PREFABS & HELPERS (USE THESE TO KEEP CODE COMPACT):
 - Prefabs (\`TK.prefab\`):
   - \`const pyr = TK.prefab.pyramid({ layers: 11, color: '#dfb873' });\` -> \`pyr.userData.animateStack(p)\`
-  - \`const horse = TK.prefab.trojanHorse({ xray: false });\` (Set \`xray: true\` for X-ray cutaway with 10 soldiers inside!)
+  - \`const horse = TK.prefab.trojanHorse({ xray: false });\` -> \`horse.userData.animateRoll(distanceTravelled)\` (slip-free wheels + body bob + tail lag; move it with \`heavyEase\`) (Set \`xray: true\` for X-ray cutaway with 10 soldiers inside!)
   - \`const treb = TK.prefab.trebuchet();\` -> \`treb.userData.animateSwing(p)\`
   - \`const obelisk = TK.prefab.obelisk({ color: '#d97706' });\` -> \`obelisk.userData.animateRaise(p)\`
   - \`const ship = TK.prefab.ship({ length: 7.4, sailColor: '#dc2626' });\` -> \`ship.userData.animateRow(localT)\`
@@ -1502,15 +2039,16 @@ BUILT-IN TOONKIT (\`TK\`) HIGH-DETAIL PREFABS & HELPERS (USE THESE TO KEEP CODE 
 - Compound Meshes (\`TK.mesh\`):
   - \`box(w,h,d,mat,[x,y,z])\`, \`cyl(rT,rB,h,mat,[x,y,z],segs)\`, \`cone(r,h,mat,[x,y,z],segs)\`, \`sphere(r,mat,[x,y,z],segs)\`
   - \`fortress(w,d,h,mat,[x,y,z])\`, \`bridge(len,w,h,arches,mat,[x,y,z])\`, \`stairs(w,h,d,steps,mat,[x,y,z])\`, \`wheel(r,thick,spokes,mat,[x,y,z])\`, \`arch(w,h,d,mat,[x,y,z])\`, \`dome(r,mat,[x,y,z],cutHalf)\`, \`column(r,h,mat,[x,y,z])\`, \`gear(r,teeth,thick,mat,[x,y,z])\`, \`boatHull(len,w,h,mat,[x,y,z])\`, \`plinth(w,d,hex)\`
-  - \`human(hex,scale,hasShield)\` (\`h.userData.walk(localT)\`), \`palmTree(scale)\`
-- Effects (\`TK.fx\`): \`fire([x,y,z], scale)\`, \`smoke([x,y,z], scale, hex)\`, \`beam([x1,y1,z1], [x2,y2,z2], hex, r)\`, \`waterRipples([x,y,z], maxR, hex)\`, \`crowd(count, radius, hex, scale, hasShield)\`
-- Materials (\`TK.mat\`): \`stone(hex)\`, \`wood(hex)\`, \`metal(hex, rough)\`, \`gold(hex)\`, \`solid(hex, rough)\`, \`glass(hex, opacity)\`, \`glow(hex, intensity)\`
+  - \`rope([x1,y1,z1],[x2,y2,z2],r)\` rigging/guy-ropes/slings, \`rock(r,hex,[x,y,z])\` irregular boulder, \`tree(scale)\` (\`tree.userData.update(localT)\` sway)
+  - \`human(hex,scale,hasShield)\` (\`h.userData.walk(localT)\` ONLY while actually translating at \`strideSpeed\`; stationary figures use \`h.userData.idle(localT)\`), \`palmTree(scale)\` (\`palm.userData.update(localT)\`)
+- Effects (\`TK.fx\`): \`fire([x,y,z], scale)\`, \`smoke([x,y,z], scale, hex)\`, \`beam([x1,y1,z1], [x2,y2,z2], hex, r)\`, \`waterRipples([x,y,z], maxR, hex)\`, \`crowd(count, radius, hex, scale, hasShield, {radiusZ})\` (ellipse ring for long objects), \`dustBurst([x,y,z], scale, hex)\` -> \`dust.userData.update(ageSeconds)\` on impacts/landings only
+- Materials (\`TK.mat\`): \`stone(hex)\`, \`wood(hex)\`, \`metal(hex, rough)\`, \`gold(hex)\`, \`solid(hex, rough)\`, \`sail(hex)\` striped sailcloth, \`glass(hex, opacity)\`, \`glow(hex, intensity)\`
 - Overlays (\`TK.ui\`): \`label(title, [x,y,z], hex, subtext, stemH)\`, \`dimensionLine(p1, p2, text, hex)\`, \`arrow3D(p1, p2, hex)\`
 - Motion (\`TK.motion\`, all deterministic functions of \`localT\` / \`p\`):
   - \`TK.motion.clearanceArc(from, to, t, obstacles, {margin, height})\` -> Vector3 path that clears colliders \`[{x, z, top, radius}]\`; \`TK.motion.arc(from, to, t, {height})\` / \`TK.motion.projectile(from, to, t, {height})\` for thrown objects; \`TK.motion.ballistic(from, vel, dt, {radius, bounce})\` -> \`{position, landed, rolling}\` for free flight that bounces/rolls on the ground.
   - Easings: \`TK.easeIn(t)\` (accelerates: throws/launches), \`TK.anticipate(t)\` (wind-up), \`TK.settle(t)\` (overshoot then stop), \`TK.launchEase(t)\` (wind-up, accelerate through release, follow-through). \`TK.motion.dropOffset(q, h)\` + \`TK.motion.impactPulse(q)\` for gravity drops with a squash settle; \`TK.motion.clampToGround(obj, groundY, halfHeight)\`; \`TK.motion.surfaceHeight(profileFn, x, halfWidth)\` to rest objects ON steps/ramps; \`TK.motion.edgePivotY(halfW, halfH, angle)\` for levering blocks.
   - \`TK.fx.contactShadow(radius, opacity, [x,y,z])\` and \`TK.motion.groundShadow(obj, {radius})\` (then \`shadow.userData.update(groundY)\` per frame) to ground moving objects; \`TK.motion.strideSpeed(scale, speed)\` = ground speed matching \`human.userData.walk(localT, speed)\` with no foot skating.
-  - Weight & overlap: \`TK.motion.heavyEase(p)\` for hauling/raising heavy loads (slow breakaway, long braking); \`TK.motion.followThrough(u => primary(u), p, lag)\` so ropes/sails/tails/buckets trail the main motion; \`TK.motion.rollRotation(distance, radius)\` for slip-free wheels/boulders; \`TK.motion.slopePitch(profileFn, x, halfWidth)\` to tilt loads bridging ramps/steps.
+  - Weight & overlap: \`TK.motion.heavyEase(p)\` for hauling/raising heavy loads (slow breakaway, long braking); \`TK.motion.followThrough(u => primary(u), p, lag)\` so ropes/sails/tails/buckets trail the main motion; \`TK.motion.rollRotation(distance, radius)\` for slip-free wheels/boulders; \`TK.motion.slopePitch(profileFn, x, halfWidth)\` to tilt loads bridging ramps/steps; \`TK.motion.swayLag(localT, freq, lag, amp)\` for secondary sway; camera \`shakeAt\` + \`shakeAmp\` scaled by impact mass (capstone ~0.13, wall hit ~0.26).
   - GLB models: \`TK.gltf.add(name, group, {pos, size, anim, speed, startAt})\` — animation runs on SHOT-LOCAL time (starts at \`startAt\` seconds into the shot), never global timeline time.
 
 MOTION & CONTACT RULES (non-negotiable, this is what makes it look real):
@@ -1522,7 +2060,9 @@ MOTION & CONTACT RULES (non-negotiable, this is what makes it look real):
 - Colliders are volumes, not points: when listing obstacles include the moving object's own radius (\`{x, z, top, radius, objectRadius}\`) and margin >= 0.25, and check the WHOLE path (start, middle, landing), not just the midpoint. Nothing may pass through a ladder, wall, ramp, person, or the ground at any sampled p — mentally scrub p = 0, 0.25, 0.5, 0.75, 1 before finalizing.
 - Weight: heavy things accelerate and brake slowly (\`heavyEase\`), overshoot slightly and settle; light things snap. No instant direction changes, no constant-speed hauling of multi-ton loads, no floating rest poses — every resting object touches its support (ground, step, deck, hands) with a contact shadow under the contact point.
 - Planted feet & rolling: characters move at \`strideSpeed\` (or drive gait phase from distance travelled), wheels/boulders rotate by \`rollRotation(distance, radius)\` with the TRUE outer radius, and oars/arms/legs pivot at their joints with follow-through lag on secondary parts.
-- Lighting continuity: the studio already provides sun + hemisphere + rim + environment per \`env\` preset — do NOT add your own lights or change exposure per shot. Use \`TK.mat.stone/wood/metal/solid/glass\` (correct roughness/metalness) instead of raw MeshStandardMaterial, keep one \`env\` per location across consecutive shots, and let contact shadows + the sun shadow agree (shadow falls away from the sun at +x/+z).
+- Lighting continuity: the studio already provides sun + hemisphere + rim + environment per \`env\` preset — do NOT add your own lights or change exposure per shot. Use \`TK.mat.stone/wood/metal/solid/glass\` (correct roughness/metalness) instead of raw MeshStandardMaterial, keep one \`env\` per location across consecutive shots, and let contact shadows + the sun shadow agree (sun is at +x/+z, so shadows fall toward -x/-z).
+- Composition layers: the \`env\` preset already dresses the scene (fbm terrain, instanced rocks/shrubs/grass/trees outside the flat stage, ridge ring, clouds, birds, fog, stage AO pool) — do NOT scatter your own ground clutter inside radius ~7.5 or in the foreground centre (camera side +z), and do not add a second ground plane. Add at most 1-3 deliberate foreground props at the frame edges (|x| > 5.5) that clear every animated path, keep the subject in the mid layer, and let fog/ridges/clouds be the background. One hero subject per shot; labels/arrows never cover the contact point or the moving part.
+- Secondary motion & contact detail: sails/ropes/tails/flags/palm crowns lag the primary motion (\`swayLag\` / \`followThrough\`), oar blades lift clear on recovery and bite on the drive, wheels sit OUTBOARD of platforms with axles and rotate by distance/true-radius, boats sit at a waterline with foam/wake (never hovering over or sunk into waves), and every hard landing gets ONE restrained \`dustBurst\` timed to contact (age from impact, not from shot start) plus squash/settle — no dust while airborne, no endless debris.
 
 9:16 VERTICAL FRAMING: Keep objects within \`x: [-3.2, 3.2]\`, \`y: [0, 5.8]\`, and camera \`z: 11 to 15\`.
 
@@ -1541,15 +2081,19 @@ const SHOWCASE_SCRIPTS = {
       narration: "How did ancient Egypt stack two point three million giant stones without a single modern crane?",
       sfx: "stone",
       env: "desert",
-      camera: { from: [-11, 6.2, 15], to: [4, 7.8, 12.5], lookAt: [0, 2.7, 0], fov: 42, shakeAt: 0.84 },
+      camera: { from: [-11, 6.2, 15], to: [4, 7.8, 12.5], lookAt: [0, 2.7, 0], fov: 42, shakeAt: 0.84, shakeAmp: 0.13 },
       build(group, THREE, TK) {
         const pyr = TK.prefab.pyramid({ layers: 11, color: '#dfb873' });
         const crowd = TK.fx.crowd(20, 6.3, '#f59e0b', 0.28); // radius clears pyramid corners (half-diagonal 5.6)
         group.add(pyr, crowd);
-        group.add(TK.mesh.palmTree(0.9).translateX(-6.2).translateZ(3.5));
+        const palm = TK.mesh.palmTree(0.9);
+        palm.position.set(-6.2, 0, 3.5);
+        group.add(palm);
+        group.add(TK.mesh.rock(0.55, '#b39b6d', [-6.9, 0.22, -2.2]));
+        group.add(TK.mesh.rock(0.4, '#a8905f', [6.6, 0.16, -3.4]));
         group.add(TK.ui.dimensionLine([4.5, 0.1, 4.5], [4.5, 5.5, 4.5], "146.6 METERS", "#facc15"));
         group.add(TK.ui.label("2,300,000 BLOCKS", [-2.2, 5.8, 0], "#38bdf8", "6.5 MILLION TONS", 1.4));
-        return (localT, p) => { pyr.userData.animateStack(p); crowd.userData.walk(localT); };
+        return (localT, p) => { pyr.userData.animateStack(p); crowd.userData.walk(localT); palm.userData.update(localT); };
       }
     },
     {
@@ -1728,12 +2272,17 @@ const SHOWCASE_SCRIPTS = {
         group.add(TK.mesh.fortress(14, 8, 4.8, TK.mat.stone('#9ca3af'), [0, 0, -7]));
         const horse = TK.prefab.trojanHorse({ xray: false });
         group.add(horse);
-        group.add(TK.mesh.human('#ef4444', 0.65, true).translateX(2.9).translateZ(1.8));
+        const guard = TK.mesh.human('#ef4444', 0.65, true);
+        guard.position.set(2.9, 0, 1.9);
+        group.add(guard);
         group.add(TK.ui.dimensionLine([-3.2, 0.1, 2.0], [-3.2, 5.9, 2.0], "10.5M TALL", "#facc15"));
         return (localT, p) => {
-          const x = TK.lerp(-1.1, 0.4, TK.easeInOut(p));
+          // Multi-ton timber: slow breakaway, long braking (heavyEase),
+          // wheels/bob/tail driven by distance travelled.
+          const x = TK.lerp(-1.1, 0.4, TK.motion.heavyEase(p));
           horse.position.x = x;
-          horse.userData.wheels.forEach(w => { w.rotation.z = -(x + 1.1) / horse.userData.wheelRadius; });
+          horse.userData.animateRoll(x + 1.1);
+          guard.userData.idle(localT);
         };
       }
     },
@@ -1758,12 +2307,27 @@ const SHOWCASE_SCRIPTS = {
       camera: { from: [-5, 3.2, 10.5], to: [4, 4.5, 9.5], lookAt: [0, 2.5, 0], fov: 40 },
       build(group, THREE, TK) {
         const horse = TK.prefab.trojanHorse({ xray: false });
-        const rope = TK.mesh.cyl(0.04, 0.04, 2.4, TK.mat.gold(), [0, 1.2, 0]);
-        const fire1 = TK.fx.fire([-3.2, 0, 2], 1.1), fire2 = TK.fx.fire([3.2, 0, 2], 1.1);
-        const crowd = TK.fx.crowd(10, 3.2, '#ef4444', 0.6, true);
-        group.add(horse, rope, fire1, fire2, crowd);
+        // Rope over the side (the platform blocks a straight belly drop).
+        const rope = TK.mesh.rope([-0.15, 3.5, 1.42], [-0.15, 0.05, 1.78], 0.035);
+        const climber = TK.mesh.human('#ef4444', 0.6, true);
+        const fire1 = TK.fx.fire([-3.6, 0, 2.4], 1.1), fire2 = TK.fx.fire([3.6, 0, 2.4], 1.1);
+        // Elliptical ring clears the horse footprint (a 3.2 circle walked
+        // straight through its platform, legs and wheels).
+        const crowd = TK.fx.crowd(10, 4.6, '#ef4444', 0.6, true, { radiusZ: 2.85 });
+        group.add(horse, rope, climber, fire1, fire2, crowd);
         group.add(TK.ui.label("MIDNIGHT AMBUSH", [0, 5.8, 0], "#f97316", "GATES UNLOCKED FROM INSIDE"));
-        return (localT) => { fire1.userData.update(localT); fire2.userData.update(localT); crowd.userData.walk(localT); };
+        return (localT, p) => {
+          fire1.userData.update(localT); fire2.userData.update(localT); crowd.userData.walk(localT);
+          // Slide down the rope (accelerating), land, walk clear at
+          // stride-matched speed facing travel direction (+z).
+          const slide = TK.clamp((p - 0.12) / 0.34);
+          const walkP = TK.clamp((p - 0.5) / 0.42);
+          const dist = walkP * 0.55;
+          climber.position.set(-0.15, (1 - TK.easeIn(slide, 1.7)) * 2.35, 1.78 + dist);
+          climber.rotation.y = 0;
+          if (walkP > 0) climber.userData.walk(dist / TK.motion.strideSpeed(0.6, 6), 6);
+          else climber.userData.idle(localT);
+        };
       }
     }
   ]
@@ -1781,9 +2345,13 @@ const SHOWCASE_SCRIPTS = {
       build(group, THREE, TK) {
         const treb = TK.prefab.trebuchet();
         group.add(treb);
-        group.add(TK.mesh.human('#38bdf8', 0.7).translateX(2.9).translateZ(1.4));
+        const engineer = TK.mesh.human('#38bdf8', 0.7);
+        engineer.position.set(2.9, 0, 1.5);
+        group.add(engineer);
+        group.add(TK.mesh.rock(0.42, '#7d7264', [-3.4, 0.2, 1.9]));
+        group.add(TK.mesh.rock(0.3, '#8d8172', [-2.9, 0.14, 2.3]));
         group.add(TK.ui.label("6,000 KG COUNTERWEIGHT", [1.5, 5.7, 0], "#facc15", "5:1 LEVERAGE RATIO", 1.0));
-        return (localT, p) => { treb.userData.animateSwing(p); };
+        return (localT, p) => { treb.userData.animateSwing(p); engineer.userData.idle(localT); };
       }
     },
     {
@@ -1791,10 +2359,10 @@ const SHOWCASE_SCRIPTS = {
       narration: "When the six-ton counterweight dropped, the long sling whipped ninety-kilogram boulders at two hundred kilometers per hour.",
       sfx: "boom",
       env: "grassland",
-      camera: { from: [-6.5, 4.0, 12.0], to: [2.8, 4.8, 10.5], lookAt: [0.5, 2.5, 0], fov: 42, shakeAt: 0.35 },
+      camera: { from: [-6.5, 4.0, 12.0], to: [2.8, 4.8, 10.5], lookAt: [0.5, 2.5, 0], fov: 42, shakeAt: 0.35, shakeAmp: 0.26 },
       build(group, THREE, TK) {
         const wall = TK.prefab.castleWall({ rows: 8, cols: 8, x: 1.5 });
-        const boulder = TK.mesh.sphere(0.56, TK.mat.glow('#f97316', 1.6), [-8, 4, 0], 20);
+        const boulder = TK.mesh.rock(0.58, '#7d7264', [-8, 4, 0]);
         const smoke = TK.fx.smoke([1.5, 1.5, 0], 1.5);
         group.add(wall, boulder, smoke);
         const boulderShadow = TK.motion.groundShadow(boulder, { radius: 0.75, opacity: 0.45 });
@@ -1962,26 +2530,185 @@ threeScene.add(fillLight);
 const envGroup = new THREE.Group();
 threeScene.add(envGroup);
 
-const terrainGeo = new THREE.PlaneGeometry(90, 90, 64, 64);
+// Terrain height: flat stage in the middle (subjects/crowds/wheels need
+// y=0), fbm hills beyond, rising rim toward the ridge ring. One function
+// shared by the mesh and every scattered instance so nothing floats.
+function terrainHeightAt(x, z) {
+  const dist = Math.hypot(x, z);
+  const mask = MotionCore.smoothstep((dist - 7.5) / 9);
+  const hills = (fbm2(x * 0.045 + 9, z * 0.045 + 3, 7, 4) - 0.46) * 4.4
+    + (fbm2(x * 0.16, z * 0.16, 13, 3) - 0.5) * 0.85;
+  const rim = MotionCore.smoothstep((dist - 27) / 17) * (1.1 + fbm2(x * 0.03, z * 0.03, 29, 3) * 2.4);
+  return mask * hills + rim;
+}
+const terrainGeo = new THREE.PlaneGeometry(90, 90, 72, 72);
 terrainGeo.rotateX(-Math.PI / 2);
 const terrainPosAttr = terrainGeo.attributes.position;
 const baseTerrainY = new Float32Array(terrainPosAttr.count);
+const terrainColors = new Float32Array(terrainPosAttr.count * 3);
 for (let i = 0; i < terrainPosAttr.count; i++) {
   const x = terrainPosAttr.getX(i), z = terrainPosAttr.getZ(i);
-  const hillMask = TK.clamp((Math.hypot(x, z) - 7.5) / 8.0, 0, 1);
-  baseTerrainY[i] = hillMask * (Math.sin(x * 0.18) * 1.2 + Math.cos(z * 0.16) * 1.1);
+  baseTerrainY[i] = terrainHeightAt(x, z);
   terrainPosAttr.setY(i, baseTerrainY[i]);
+  // Vertex-colour variation: large patchiness + darker/rockier on slopes
+  // and in hollows (AO-ish), so the ground is not one flat tint.
+  const patch = 0.84 + fbm2(x * 0.11 + 4, z * 0.11, 21, 3) * 0.32;
+  const slope = Math.min(1, Math.abs(terrainHeightAt(x + 0.7, z) - baseTerrainY[i])
+    + Math.abs(terrainHeightAt(x, z + 0.7) - baseTerrainY[i]));
+  const hollow = TK.clamp(1 + baseTerrainY[i] * 0.07, 0.82, 1.05);
+  const tone = patch * hollow;
+  terrainColors[i * 3] = tone;
+  terrainColors[i * 3 + 1] = tone * (1 - slope * 0.10);
+  terrainColors[i * 3 + 2] = tone * (1 - slope * 0.20);
 }
+terrainGeo.setAttribute('color', new THREE.BufferAttribute(terrainColors, 3));
 terrainGeo.computeVertexNormals();
 
 const groundTex = getProceduralTexture('ground');
+const waterTex = getProceduralTexture('water');
 const terrainMat = new THREE.MeshStandardMaterial({
-  color: 0xc29b61, map: groundTex, bumpMap: groundTex, bumpScale: 0.18,
+  color: 0xc29b61, map: groundTex, normalMap: groundTex.userData.normalMap,
+  normalScale: new THREE.Vector2(0.5, 0.5), vertexColors: true,
   roughness: 0.94, roughnessMap: groundTex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.35
 });
 const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
 terrainMesh.receiveShadow = true;
 envGroup.add(terrainMesh);
+
+// Soft AO pool under the stage: grounds subjects even where the sun
+// shadow falls outside the tight shadow frustum.
+const stageAO = new THREE.Mesh(
+  new THREE.PlaneGeometry(16, 16),
+  new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, opacity: 0.30, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })
+);
+stageAO.rotation.x = -Math.PI / 2;
+stageAO.position.y = 0.015;
+stageAO.renderOrder = 1;
+envGroup.add(stageAO);
+
+// ---- Deterministic scatter (instanced): rocks, shrubs, grass, trees ----
+// Ring outside the flat stage, foreground-centre corridor kept clear so
+// dressing never occludes the subject from the usual camera side (+z).
+const scatterGroup = new THREE.Group();
+envGroup.add(scatterGroup);
+function scatterPoint(i, salt, rMin, rMax) {
+  for (let k = 0; k < 8; k++) {
+    const a = seededHash(i * 3 + k * 101, salt) * Math.PI * 2;
+    const r = rMin + Math.pow(seededHash(i * 5 + k * 57, salt + 1), 0.8) * (rMax - rMin);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (z > 6.5 && Math.abs(x) < 8.5) continue; // camera corridor
+    return [x, z, a];
+  }
+  return [rMax, -rMax * 0.5, 0];
+}
+function makeScatter(geo, mat, count, opts) {
+  const inst = new THREE.InstancedMesh(geo, mat, count);
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const [x, z] = scatterPoint(i, opts.salt, opts.rMin, opts.rMax);
+    const sc = opts.sMin + seededHash(i, opts.salt + 2) * (opts.sMax - opts.sMin);
+    dummy.position.set(x, opts.flatY !== undefined ? opts.flatY : terrainHeightAt(x, z) + (opts.yOff || 0) * sc, z);
+    dummy.rotation.set(0, seededHash(i, opts.salt + 3) * Math.PI * 2, 0);
+    dummy.scale.set(sc * (0.85 + seededHash(i, opts.salt + 4) * 0.4), sc, sc * (0.85 + seededHash(i, opts.salt + 5) * 0.4));
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+    if (opts.tints) {
+      col.set(opts.tints[i % opts.tints.length]).multiplyScalar(0.85 + seededHash(i, opts.salt + 6) * 0.3);
+      inst.setColorAt(i, col);
+    }
+  }
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  inst.castShadow = !!opts.cast;
+  inst.receiveShadow = true;
+  inst.userData.envs = opts.envs;
+  scatterGroup.add(inst);
+  return inst;
+}
+{
+  // Displaced rock geometry shared by the instanced rocks/islets.
+  const rockGeo = new THREE.IcosahedronGeometry(0.55, 1);
+  const rp = rockGeo.attributes.position, rv = new THREE.Vector3();
+  for (let i = 0; i < rp.count; i++) {
+    rv.fromBufferAttribute(rp, i);
+    const key = Math.abs(Math.round(rv.x * 40) * 73856093 ^ Math.round(rv.y * 40) * 19349663 ^ Math.round(rv.z * 40) * 83492791) % 100000;
+    rv.multiplyScalar(0.74 + seededHash(key, 7) * 0.45);
+    rv.y *= 0.72;
+    rp.setXYZ(i, rv.x, rv.y, rv.z);
+  }
+  rockGeo.computeVertexNormals();
+  const rockMat = TK.mat.stone('#8d8577'); rockMat.flatShading = true;
+  makeScatter(rockGeo, rockMat, 130, { salt: 41, rMin: 8, rMax: 30, sMin: 0.35, sMax: 1.7, yOff: 0.10, cast: true, envs: ['desert', 'grassland', 'night_castle'], tints: ['#a89880', '#8d8577', '#b3a284', '#7c7466'] });
+  // Ocean islets: same rocks, further out, sitting in the water.
+  makeScatter(rockGeo, rockMat, 26, { salt: 97, rMin: 19, rMax: 34, sMin: 1.6, sMax: 4.2, flatY: -0.18, cast: false, envs: ['ocean'], tints: ['#6b7a72', '#7d8a7a', '#5d6e66'] });
+  // Shrubs / dry scrub blobs
+  const shrubGeo = new THREE.IcosahedronGeometry(0.42, 1);
+  shrubGeo.scale(1, 0.62, 1); shrubGeo.translate(0, 0.24, 0);
+  const shrubMat = TK.mat.solid('#ffffff', 0.9); shrubMat.flatShading = true;
+  makeScatter(shrubGeo, shrubMat, 110, { salt: 53, rMin: 8, rMax: 27, sMin: 0.6, sMax: 1.6, cast: false, envs: ['desert', 'grassland', 'night_castle'], tints: ['#7a7a3d', '#5d7038', '#8a8148', '#4d6335'] });
+  // Grass tufts (grassland only; instanced blades, no shadow casting)
+  const bladeGeo = new THREE.ConeGeometry(0.09, 0.5, 5);
+  bladeGeo.translate(0, 0.24, 0);
+  const bladeMat = TK.mat.solid('#ffffff', 0.9); bladeMat.flatShading = true;
+  makeScatter(bladeGeo, bladeMat, 650, { salt: 67, rMin: 7.8, rMax: 24, sMin: 0.7, sMax: 1.9, cast: false, envs: ['grassland'], tints: ['#4a8a3f', '#5da34a', '#3c7534', '#79b356'] });
+  // Trees: instanced trunks + canopies sharing placements via same salt
+  const trunkGeo = new THREE.CylinderGeometry(0.13, 0.24, 1.9, 8);
+  trunkGeo.translate(0, 0.95, 0);
+  makeScatter(trunkGeo, TK.mat.wood('#5c3a1b'), 42, { salt: 83, rMin: 10.5, rMax: 28, sMin: 0.9, sMax: 1.9, cast: true, envs: ['grassland', 'night_castle'] });
+  const canopyGeo = new THREE.IcosahedronGeometry(1.05, 1);
+  canopyGeo.scale(1, 0.85, 1); canopyGeo.translate(0, 2.55, 0);
+  const canopyMat = TK.mat.solid('#ffffff', 0.9); canopyMat.flatShading = true;
+  makeScatter(canopyGeo, canopyMat, 42, { salt: 83, rMin: 10.5, rMax: 28, sMin: 0.9, sMax: 1.9, cast: true, envs: ['grassland', 'night_castle'], tints: ['#2f6b33', '#3a7d3e', '#27592c', '#478a42'] });
+}
+
+// ---- Clouds: instanced flattened puffs in clusters, slow drift ----
+const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false, fog: true });
+const cloudsGroup = new THREE.Group();
+{
+  const puffGeo = new THREE.SphereGeometry(1, 14, 10);
+  const puffs = new THREE.InstancedMesh(puffGeo, cloudMat, 90);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < 90; i++) {
+    const cluster = Math.floor(i / 6);
+    const ca = seededHash(cluster, 101) * Math.PI * 2;
+    const cr = 27 + seededHash(cluster, 103) * 17;
+    const cx = Math.cos(ca) * cr, cz = Math.sin(ca) * cr, cy = 13.5 + seededHash(cluster, 107) * 9;
+    dummy.position.set(
+      cx + (seededHash(i, 109) - 0.5) * 7,
+      cy + (seededHash(i, 113) - 0.5) * 1.6,
+      cz + (seededHash(i, 127) - 0.5) * 4
+    );
+    const sc = 1.6 + seededHash(i, 131) * 2.6;
+    dummy.scale.set(sc * 1.7, sc * 0.42, sc);
+    dummy.rotation.y = seededHash(i, 137) * Math.PI;
+    dummy.updateMatrix();
+    puffs.setMatrixAt(i, dummy.matrix);
+  }
+  puffs.renderOrder = 1;
+  cloudsGroup.add(puffs);
+}
+envGroup.add(cloudsGroup);
+
+// ---- Birds: a few distant flapping silhouettes (daytime envs only) ----
+const birdsGroup = new THREE.Group();
+const birds = [];
+{
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0x1e293b, fog: true });
+  for (let i = 0; i < 7; i++) {
+    const bird = new THREE.Group();
+    const wingGeo = new THREE.BoxGeometry(0.62, 0.03, 0.16);
+    wingGeo.translate(0.31, 0, 0);
+    const wingL = new THREE.Mesh(wingGeo, birdMat);
+    const wingR = new THREE.Mesh(wingGeo, birdMat);
+    wingR.rotation.y = Math.PI;
+    const bodyB = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.5, 6), birdMat);
+    bodyB.rotation.x = Math.PI / 2;
+    bird.add(wingL, wingR, bodyB);
+    birdsGroup.add(bird);
+    birds.push({ bird, wingL, wingR, phase: seededHash(i, 139) * 6.28, radius: 15 + seededHash(i, 149) * 8, height: 8.5 + seededHash(i, 151) * 4, speed: 0.035 + seededHash(i, 157) * 0.02 });
+  }
+}
+envGroup.add(birdsGroup);
 
 // Distant ridge silhouettes: a fog-faded ring that gives the horizon depth
 // and hides the terrain edge against the 2D sky gradient.
@@ -2023,7 +2750,7 @@ const partGeo = new THREE.BufferGeometry();
 partGeo.setAttribute('position', new THREE.BufferAttribute(partPos, 3));
 const particlesMesh = new THREE.Points(
   partGeo,
-  new THREE.PointsMaterial({ color: 0xfef08a, size: 0.14, map: getContactShadowTexture(), transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true })
+  new THREE.PointsMaterial({ color: 0xfef08a, size: 0.14, map: getSoftParticleTexture(), transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true })
 );
 threeScene.add(particlesMesh);
 
@@ -2033,12 +2760,12 @@ threeScene.add(activeGroup);
 const ENV_PRESETS = {
   // skyMid + horizon glow, fog matched to the horizon colour (no seam),
   // sun/hemi/exposure per biome so lighting stays continuous across shots.
-  desert:      { skyTop: '#1e3a5f', skyMid: '#b45309', skyBot: '#f59e0b', fog: 0xd97706, fogDensity: 0.010, terrain: '#d4a359', grid: false, sun: 0xffe3b3, sunI: 2.7, hemiSky: 0xbfdbfe, hemiGround: 0xb45309, hemiI: 0.5, rim: 0xfbbf24, exposure: 1.06, envI: 0.38, silhouette: 0x92400e, particles: 0.35 },
-  grassland:   { skyTop: '#0c4a6e', skyMid: '#0369a1', skyBot: '#7dd3fc', fog: 0x7fb3d5, fogDensity: 0.011, terrain: '#3e7d46', grid: false, sun: 0xfff4d6, sunI: 2.5, hemiSky: 0xbae6fd, hemiGround: 0x365314, hemiI: 0.52, rim: 0x93c5fd, exposure: 1.05, envI: 0.4, silhouette: 0x1e4d3a, particles: 0.3 },
-  ocean:       { skyTop: '#082f49', skyMid: '#075985', skyBot: '#38bdf8', fog: 0x2e7fb8, fogDensity: 0.012, terrain: '#0e7490', grid: false, sun: 0xfff7e0, sunI: 2.5, hemiSky: 0xa5d8ff, hemiGround: 0x164e63, hemiI: 0.5, rim: 0x7dd3fc, exposure: 1.05, envI: 0.5, silhouette: 0x155e75, particles: 0.25 },
-  night_castle:{ skyTop: '#020617', skyMid: '#1e1b4b', skyBot: '#3730a3', fog: 0x1e1b4b, fogDensity: 0.016, terrain: '#3b475c', grid: false, sun: 0xa5b4fc, sunI: 1.15, hemiSky: 0x6366f1, hemiGround: 0x1e293b, hemiI: 0.34, rim: 0x818cf8, exposure: 1.0, envI: 0.22, silhouette: 0x111827, particles: 0.85 },
-  space:       { skyTop: '#020617', skyMid: '#050914', skyBot: '#0b1120', fog: 0x020617, fogDensity: 0.008, terrain: '#090d16', grid: true, sun: 0xe2e8f0, sunI: 2.2, hemiSky: 0x334155, hemiGround: 0x020617, hemiI: 0.25, rim: 0x60a5fa, exposure: 1.02, envI: 0.3, silhouette: 0x0f172a, particles: 0.95 },
-  grid:        { skyTop: '#070b14', skyMid: '#0b1220', skyBot: '#16213a', fog: 0x0b1120, fogDensity: 0.013, terrain: '#0d1322', grid: true, sun: 0xe0f2fe, sunI: 2.3, hemiSky: 0x475569, hemiGround: 0x0f172a, hemiI: 0.38, rim: 0x38bdf8, exposure: 1.04, envI: 0.35, silhouette: 0x111c30, particles: 0.55 }
+  desert:      { skyTop: '#1e3a5f', skyMid: '#b45309', skyBot: '#f59e0b', fog: 0xd97706, fogDensity: 0.013, terrain: '#d4a359', grid: false, sun: 0xffe3b3, sunI: 2.7, hemiSky: 0xbfdbfe, hemiGround: 0xb45309, hemiI: 0.5, rim: 0xfbbf24, exposure: 1.06, envI: 0.38, silhouette: 0x92400e, particles: 0.30, pColor: 0xfde68a, pScaleY: 0.32, cloud: 0.40, cloudColor: 0xfff3e0, birds: true, ao: 0.30 },
+  grassland:   { skyTop: '#0c4a6e', skyMid: '#0369a1', skyBot: '#7dd3fc', fog: 0x7fb3d5, fogDensity: 0.014, terrain: '#3e7d46', grid: false, sun: 0xfff4d6, sunI: 2.5, hemiSky: 0xbae6fd, hemiGround: 0x365314, hemiI: 0.52, rim: 0x93c5fd, exposure: 1.05, envI: 0.4, silhouette: 0x1e4d3a, particles: 0.22, pColor: 0xffffff, pScaleY: 0.45, cloud: 0.55, cloudColor: 0xffffff, birds: true, ao: 0.28 },
+  ocean:       { skyTop: '#082f49', skyMid: '#075985', skyBot: '#38bdf8', fog: 0x2e7fb8, fogDensity: 0.015, terrain: '#0e7490', grid: false, sun: 0xfff7e0, sunI: 2.5, hemiSky: 0xa5d8ff, hemiGround: 0x164e63, hemiI: 0.5, rim: 0x7dd3fc, exposure: 1.05, envI: 0.5, silhouette: 0x155e75, particles: 0.20, pColor: 0xe0f2fe, pScaleY: 0.4, cloud: 0.50, cloudColor: 0xffffff, birds: true, ao: 0.0 },
+  night_castle:{ skyTop: '#020617', skyMid: '#1e1b4b', skyBot: '#3730a3', fog: 0x1e1b4b, fogDensity: 0.019, terrain: '#3b475c', grid: false, sun: 0xa5b4fc, sunI: 1.15, hemiSky: 0x6366f1, hemiGround: 0x1e293b, hemiI: 0.34, rim: 0x818cf8, exposure: 1.0, envI: 0.22, silhouette: 0x111827, particles: 0.85, pColor: 0xe0e7ff, pScaleY: 1.0, cloud: 0.10, cloudColor: 0x334155, birds: false, ao: 0.34 },
+  space:       { skyTop: '#020617', skyMid: '#050914', skyBot: '#0b1120', fog: 0x020617, fogDensity: 0.008, terrain: '#090d16', grid: true, sun: 0xe2e8f0, sunI: 2.2, hemiSky: 0x334155, hemiGround: 0x020617, hemiI: 0.25, rim: 0x60a5fa, exposure: 1.02, envI: 0.3, silhouette: 0x0f172a, particles: 0.95, pColor: 0xffffff, pScaleY: 1.0, cloud: 0.0, cloudColor: 0xffffff, birds: false, ao: 0.0 },
+  grid:        { skyTop: '#070b14', skyMid: '#0b1220', skyBot: '#16213a', fog: 0x0b1120, fogDensity: 0.013, terrain: '#0d1322', grid: true, sun: 0xe0f2fe, sunI: 2.3, hemiSky: 0x475569, hemiGround: 0x0f172a, hemiI: 0.38, rim: 0x38bdf8, exposure: 1.04, envI: 0.35, silhouette: 0x111c30, particles: 0.45, pColor: 0xbae6fd, pScaleY: 0.8, cloud: 0.0, cloudColor: 0xffffff, birds: false, ao: 0.0 }
 };
 
 let _lastEnvName = null;
@@ -2062,16 +2789,29 @@ function applyEnvPreset(envName, t) {
     renderer.toneMappingExposure = preset.exposure;
     if ('environmentIntensity' in threeScene) threeScene.environmentIntensity = preset.envI;
     particlesMesh.material.opacity = preset.particles;
+    particlesMesh.material.color.setHex(preset.pColor || 0xfef08a);
+    particlesMesh.scale.y = preset.pScaleY || 1; // dust hangs low, stars fill the sky
+    scatterGroup.children.forEach(inst => {
+      inst.visible = !preset.grid && inst.userData.envs.includes(envName);
+    });
+    cloudsGroup.visible = (preset.cloud || 0) > 0;
+    cloudMat.opacity = preset.cloud || 0;
+    cloudMat.color.setHex(preset.cloudColor || 0xffffff);
+    birdsGroup.visible = !!preset.birds;
+    stageAO.visible = !preset.grid && (preset.ao || 0) > 0;
+    stageAO.material.opacity = preset.ao || 0;
     if (!preset.grid) {
       terrainMat.color.set(preset.terrain);
       const isOcean = envName === 'ocean';
-      // Water: smooth, reflective, no sand detail. Land: textured, rough.
+      // Water: smooth + reflective with scrolling normal/roughness detail
+      // (sun glitter path). Land: textured, rough, normal-mapped.
       terrainMat.map = isOcean ? null : groundTex;
-      terrainMat.bumpMap = isOcean ? null : groundTex;
-      terrainMat.roughnessMap = isOcean ? null : groundTex.userData.roughnessMap;
-      terrainMat.roughness = isOcean ? 0.14 : 0.94;
+      terrainMat.normalMap = isOcean ? waterTex.userData.normalMap : groundTex.userData.normalMap;
+      terrainMat.normalScale.set(isOcean ? 0.65 : 0.5, isOcean ? 0.65 : 0.5);
+      terrainMat.roughnessMap = isOcean ? waterTex.userData.roughnessMap : groundTex.userData.roughnessMap;
+      terrainMat.roughness = isOcean ? 0.16 : 0.94;
       terrainMat.metalness = isOcean ? 0.05 : 0.0;
-      terrainMat.envMapIntensity = isOcean ? 1.1 : 0.35;
+      terrainMat.envMapIntensity = isOcean ? 1.15 : 0.35;
       terrainMat.needsUpdate = true;
     }
   }
@@ -2084,6 +2824,11 @@ function applyEnvPreset(envName, t) {
     }
     terrainPosAttr.needsUpdate = true;
     terrainGeo.computeVertexNormals(); // wave lighting must follow the waves
+    // Scroll water detail deterministically with frame time t.
+    const off = (t * 0.016) % 1, off2 = (t * 0.010) % 1;
+    waterTex.offset.set(off, off2);
+    waterTex.userData.normalMap.offset.set(off, off2);
+    waterTex.userData.roughnessMap.offset.set(-off2, off);
   } else if (!preset.grid && envChanged) {
     // Static terrain: write heights once per env change, not every frame.
     for (let i = 0; i < terrainPosAttr.count; i++) terrainPosAttr.setY(i, baseTerrainY[i]);
@@ -2092,6 +2837,19 @@ function applyEnvPreset(envName, t) {
   }
   particlesMesh.rotation.y = t * 0.03;
   particlesMesh.position.y = Math.sin(t * 0.4) * 0.15;
+  // Clouds drift and birds circle/flap: pure functions of frame time t.
+  cloudsGroup.rotation.y = t * 0.0035;
+  if (birdsGroup.visible) {
+    birds.forEach(b => {
+      const a = b.phase + t * b.speed * Math.PI * 2 * 0.16;
+      const x = Math.cos(a) * b.radius, z = Math.sin(a) * b.radius;
+      b.bird.position.set(x, b.height + Math.sin(t * 0.7 + b.phase) * 0.5, z);
+      b.bird.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a));
+      const flap = 0.12 + Math.sin(t * 7.5 + b.phase * 3) * 0.55;
+      b.wingL.rotation.z = flap;
+      b.wingR.rotation.z = flap; // mirrored by rotation.y=PI on the mesh
+    });
+  }
   return preset;
 }
 
@@ -2244,9 +3002,12 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
   let cz = TK.lerp(from[2], to[2], cp);
 
   if (typeof camSpec.shakeAt === 'number') {
+    // Shake scaled by impact mass (camSpec.shakeAmp): a wall hit kicks
+    // harder than a capstone seating. Decays in ~0.25 of the shot.
     const dtShake = p - camSpec.shakeAt;
-    if (dtShake >= 0 && dtShake < 0.22) {
-      const decay = Math.exp(-dtShake * 16) * 0.30;
+    if (dtShake >= 0 && dtShake < 0.25) {
+      const amp = (camSpec.shakeAmp !== undefined ? camSpec.shakeAmp : 0.16);
+      const decay = Math.exp(-dtShake * 15) * amp;
       cx += Math.sin(dtShake * 72) * decay;
       cy += Math.cos(dtShake * 58) * decay * 0.8;
     }
@@ -2283,8 +3044,20 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
   return active.index;
 }
 
+// Caption defaults (Mohamed's TikTok style): large bold ALL-CAPS, 2-3
+// words at a time, white text, current word yellow, thick black outline.
+// Set once at startup; the style/colour controls remain fully usable.
+function applyCaptionDefaults() {
+  if (optCaptions) optCaptions.checked = true;
+  if (optCaptionStyle && [...optCaptionStyle.options].some(o => o.value === 'pop')) {
+    optCaptionStyle.value = 'pop';
+  }
+  if (optHighlight) optHighlight.value = '#facc15'; // yellow current word
+}
+
 function drawCaptions(ctx, wordTimings, t, W, H) {
-  const chunkSize = optAspect.value === '16:9' ? 4 : 3;
+  // 2-3 words at a time in every aspect (16:9 used to show 4).
+  const chunkSize = 3;
   let activeWordIdx = wordTimings.findIndex(w => t >= w.start && t <= w.end);
   if (activeWordIdx === -1) {
     activeWordIdx = t < wordTimings[0].start ? 0 : wordTimings.length - 1;
@@ -2304,11 +3077,15 @@ function drawCaptions(ctx, wordTimings, t, W, H) {
     ? `system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`
     : (style === 'clean' ? `system-ui, -apple-system, sans-serif` : `Impact, "Arial Black", system-ui, sans-serif`);
 
-  const wordsText = chunk.map(w => (isRTL || style === 'clean') ? w.word : w.word.toUpperCase());
+  // ALL-CAPS for Latin words even inside an RTL chunk; Arabic has no case
+  // and is left exactly as written so shaping/letters stay intact.
+  const rtlScript = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0590-\u05FF]/;
+  const wordsText = chunk.map(w => (style === 'clean' || rtlScript.test(w.word)) ? w.word : w.word.toUpperCase());
 
-  // 82% Horizontal Safe Zone — automatically scales down font size so text NEVER overflows screen edges
-  const maxSafeWidth = W * 0.82;
-  let fontSize = Math.round(baseUnit * 0.062);
+  // Large TikTok size (~8% of the short side), shrunk only as needed so
+  // the chunk (incl. outline + current-word pop) stays in the safe zone.
+  const maxSafeWidth = W * 0.86;
+  let fontSize = Math.round(baseUnit * (style === 'clean' ? 0.055 : 0.08));
 
   ctx.save();
   ctx.font = `900 ${fontSize}px ${fontFamily}`;
@@ -2317,7 +3094,7 @@ function drawCaptions(ctx, wordTimings, t, W, H) {
   let totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, chunk.length - 1);
 
   if (totalW > maxSafeWidth) {
-    fontSize = Math.max(Math.round(baseUnit * 0.032), Math.floor(fontSize * (maxSafeWidth / totalW)));
+    fontSize = Math.max(Math.round(baseUnit * 0.034), Math.floor(fontSize * (maxSafeWidth / totalW)));
     ctx.font = `900 ${fontSize}px ${fontFamily}`;
     spaceW = ctx.measureText(' ').width;
     widths = wordsText.map(txt => ctx.measureText(txt).width);
@@ -2326,8 +3103,12 @@ function drawCaptions(ctx, wordTimings, t, W, H) {
 
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.round(fontSize * 0.19);
+  ctx.miterLimit = 2;
+  // Thick black outline: stroke is centred on the glyph edge and the fill
+  // covers its inner half, so 0.26em stroke ~= 0.13em visible outline.
+  ctx.lineWidth = Math.round(fontSize * 0.26);
   ctx.textAlign = 'left';
+  ctx.direction = isRTL ? 'rtl' : 'ltr';
 
   if (style === 'pill') {
     const padX = fontSize * 0.55, padY = fontSize * 0.35;
@@ -2347,12 +3128,13 @@ function drawCaptions(ctx, wordTimings, t, W, H) {
     if (isCurrent && style === 'pop') {
       const cx = drawX + wWidth / 2;
       ctx.translate(cx, drawY);
-      ctx.scale(1.13, 1.13);
+      ctx.scale(1.08, 1.08); // pop without swallowing neighbours/edges
       ctx.translate(-cx, -drawY);
     }
     if (style !== 'pill') {
       ctx.strokeStyle = '#000000';
       ctx.strokeText(text, drawX, drawY);
+      ctx.strokeText(text, drawX, drawY); // second pass: solid, even outline
     }
     ctx.fillStyle = isCurrent ? highlightColor : '#ffffff';
     ctx.fillText(text, drawX, drawY);
@@ -3020,6 +3802,7 @@ camera.lookAt = function(x, y, z) {
     }
   });
 })();
+applyCaptionDefaults();
 jsonInput.value = SHOWCASE_SCRIPTS.pyramid;
 loadProjectFromText();
 updatePreviewAspect();
@@ -3100,13 +3883,31 @@ updatePreviewAspect();
         margin-left: 0 !important;
       }
       .topic-row input, .control select, textarea { font-size: 16px !important; }
+      /* Fit phone width, keep exact 9:16, cap height so controls stay
+         reachable: width is the smallest of 72vw / 280px / 54dvh*9/16. */
       .stage-frame.ratio-9-16 {
-        width: 210px !important;
-        max-width: 62vw !important;
+        width: min(72vw, 280px, calc(54dvh * 9 / 16)) !important;
+        max-width: 100% !important;
         height: auto !important;
         aspect-ratio: 9 / 16 !important;
         margin: 0 auto !important;
         border-radius: 16px !important;
+      }
+      .stage-frame.ratio-1-1 {
+        width: min(86vw, 340px) !important;
+        height: auto !important;
+        aspect-ratio: 1 / 1 !important;
+        margin: 0 auto !important;
+      }
+      .stage-frame.ratio-16-9 {
+        width: 100% !important;
+        height: auto !important;
+        aspect-ratio: 16 / 9 !important;
+      }
+      #previewCanvas {
+        width: 100% !important;
+        height: 100% !important;
+        display: block !important;
       }
     }
   `;

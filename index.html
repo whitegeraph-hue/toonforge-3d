@@ -54,7 +54,7 @@
       <!-- STEP 1 -->
       <section class="card">
         <div class="card-head">
-          <h2><span class="step-badge">1</span> Configure &amp; Copy Master Prompt</h2>
+          <h2><span class="step-badge">1</span> Copy the prompt</h2>
           <span class="tag">Optimized for Claude Free Plan</span>
         </div>
         <p class="hint">
@@ -115,7 +115,7 @@
       <!-- STEP 2 -->
       <section class="card">
         <div class="card-head">
-          <h2><span class="step-badge">2</span> Upload or Record Your Voiceover</h2>
+          <h2><span class="step-badge">2</span> Add your voice</h2>
           <button id="clearAudioBtn" class="btn btn-ghost btn-sm" style="display:none;">Remove Audio</button>
         </div>
         <p class="hint">
@@ -135,7 +135,7 @@
       <!-- STEP 3 -->
       <section class="card">
         <div class="card-head">
-          <h2><span class="step-badge">3</span> Paste the 3D Code &amp; Build Preview</h2>
+          <h2><span class="step-badge">3</span> Paste the code</h2>
           <div style="display:flex; gap:8px;">
             <button id="pasteClipBtn" class="btn btn-ghost btn-sm">Paste from Clipboard</button>
             <button id="loadJsonBtn" class="btn btn-primary btn-sm">Build Preview</button>
@@ -155,11 +155,12 @@
       <!-- STEP 4 -->
       <section class="card">
         <div class="card-head">
-          <h2><span class="step-badge">4</span> Style, Pacing &amp; Export MP4</h2>
+          <h2><span class="step-badge">4</span> Export your video</h2>
           <span class="tag">30 fps H.264 + AAC</span>
         </div>
 
-        <div class="settings-grid">
+        <details class="advanced"><summary>More options (captions, music, quality)</summary>
+        <div class="settings-grid" style="margin-top:10px;">
           <label class="control">
             <span>Captions</span>
             <input id="optCaptions" type="checkbox" checked />
@@ -173,7 +174,7 @@
           <label class="control">
             <span>Caption Style</span>
             <select id="optCaptionStyle">
-              <option value="pop" selected>Shorts Pop</option>
+              <option value="pop" selected>TikTok Pop</option>
               <option value="pill">Boxed Pill</option>
               <option value="clean">Clean Minimal</option>
             </select>
@@ -221,6 +222,7 @@
             </select>
           </label>
         </div>
+        </details>
 
         <button id="exportBtn" class="btn btn-accent export-btn">
           Export MP4

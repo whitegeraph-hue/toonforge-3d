@@ -14,7 +14,8 @@
   }
   </script>
   <style>
-    .tpl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .tpl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; margin-bottom: 24px; }
+    @media (max-width: 680px) { .tpl-grid { grid-template-columns: 1fr; } .tpl-preview { width: min(52vw, 200px); margin: 0 auto 12px; } .tpl-card { padding: 14px; } }
     .tpl-card { background: var(--card); border: 1.5px solid var(--border); border-radius: 14px; padding: 16px; cursor: pointer; transition: all 0.18s; }
     .tpl-card:hover, .tpl-card.active { border-color: var(--accent); background: #192036; transform: translateY(-2px); box-shadow: 0 14px 34px rgba(0,0,0,0.5); }
     .tpl-badge { font-size: 11px; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -46,9 +47,9 @@
   <header class="hero" style="padding: 34px 0 18px;">
     <div class="container hero-inner">
       <div class="pill">Powered by GLTFLoader (.glb) • Rough.js • GSAP • hand-drawn canvas art</div>
-      <h1>Open-Source <span class="gradient-text">3D &amp; Stickman Engines</span></h1>
+      <h1>Pick a <span class="gradient-text">Template</span></h1>
       <p class="hero-sub">
-        Real streamed <code>.glb</code> 3D models with skeletal animation, authentic <strong>Rough.js + GSAP</strong> hand-drawn ink &amp; stickman kinematics, and hand-drawn director prompts.
+Choose a style below, copy the prompt, paste the code back, export your video.
       </p>
     </div>
   </header>
@@ -103,14 +104,14 @@
         <div class="meta-pills"><span>Word Slams</span><span>Count-Up Stats</span></div>
       </div>
     </div>
-    <p class="tpl-credits">Template formats are original ToonForge canvas code, inspired by open-source viral-format projects — no third-party code or assets are copied: Motion Canvas (MIT), Revideo (MIT), HyperFrames (Apache-2.0) and Manim (MIT). Poster previews above are rendered by each template&rsquo;s own renderer.</p>
+    <p class="tpl-credits">Template formats are original ToonForge canvas code, inspired by open-source viral-format projects (no assets copied): Motion Canvas (MIT), Revideo (MIT), HyperFrames (Apache-2.0) and Manim (MIT). Poster previews above are rendered by each template&rsquo;s own renderer. Organic terrain/cloud fields use simplex-noise 4.0.3 by Jonas Wagner (MIT License).</p>
 
     <main class="studio-layout" style="padding-left:0;padding-right:0;">
       <div class="studio-left">
         <!-- STEP 1 -->
         <section class="card">
           <div class="card-head">
-            <h2><span class="step-badge">1</span> Configure Open-Source Skill &amp; Copy Prompt</h2>
+            <h2><span class="step-badge">1</span> Copy the prompt</h2>
             <button id="suggestBtn" class="btn btn-ghost btn-sm">✨ Suggest Topic</button>
           </div>
           <p class="hint" id="tplDescHint"></p>
@@ -155,7 +156,7 @@
         <!-- STEP 2 -->
         <section class="card">
           <div class="card-head">
-            <h2><span class="step-badge">2</span> Upload Voiceover (Optional)</h2>
+            <h2><span class="step-badge">2</span> Add your voice (optional)</h2>
           </div>
           <label class="dropzone" for="audioInput">
             <input id="audioInput" type="file" accept="audio/*" hidden />
@@ -168,7 +169,7 @@
         <!-- STEP 3 -->
         <section class="card">
           <div class="card-head">
-            <h2><span class="step-badge">3</span> Paste Scene Code from Claude</h2>
+            <h2><span class="step-badge">3</span> Paste the code &amp; export</h2>
             <div style="display:flex;gap:8px;">
               <button id="pasteBtn" class="btn btn-ghost btn-sm">Paste from Clipboard</button>
               <button id="buildBtn" class="btn btn-primary btn-sm">Build Preview</button>
@@ -176,7 +177,12 @@
           </div>
           <textarea id="codeBox" spellcheck="false" style="height:220px;"></textarea>
           <div id="parseStatus" class="status ok"></div>
-          <button id="exportBtn" class="btn btn-accent export-btn" style="margin-top:14px;">Export 1080p MP4 Video</button>
+          <details class="advanced"><summary>Caption options</summary>
+          <div class="settings-grid" style="margin:10px 0;">
+            <label class="control"><span>Highlight colour</span><input id="capHighlight" type="color" value="#facc15" /></label>
+            <label class="control"><span>Caption size</span><select id="capSize"><option value="52">Medium</option><option value="64" selected>Large</option><option value="76">Extra large</option></select></label>
+          </div></details>
+          <button id="exportBtn" class="btn btn-accent export-btn" style="margin-top:14px;">Export MP4 video</button>
           <div id="exportStatus" class="status"></div>
         </section>
       </div>
@@ -217,6 +223,7 @@
     import rough from 'https://cdn.jsdelivr.net/npm/roughjs@4.6.6/+esm';
     import gsap from 'https://cdn.jsdelivr.net/npm/gsap@3.12.5/+esm';
     import { Muxer, ArrayBufferTarget } from 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs';
+    import { createNoise2D } from 'https://cdn.jsdelivr.net/npm/simplex-noise@4.0.3/+esm'; // MIT, Jonas Wagner (see credits)
 
     // ========================================================================
     // 1. REAL .GLB 3D MODEL LOADER + ROUGH.JS HAND-DRAWN SKETCH ENGINE
@@ -233,6 +240,7 @@
     renderer.toneMappingExposure = 1.2;
 
     const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x0b1026, 14, 34); // atmospheric depth behind the podium
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     const camera = new THREE.PerspectiveCamera(40, 9 / 16, 0.1, 200);
 
@@ -255,11 +263,29 @@
 
     const floorMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(18, 18, 0.4, 48),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82, metalness: 0.08 }) // matte floor: contact shadow reads, no mirror glare
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.32 }) // floor sheen: soft reflection feel, contact shadow still reads
     );
     floorMesh.position.y = -0.2;
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
+
+    // Podium environment: stepped disc the model stands on (top at y=0),
+    // glowing rim ring, and a curved backdrop so the stage has depth
+    // instead of a model floating on an endless floor disc.
+    const podium = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.6, 0.36, 56),
+      new THREE.MeshStandardMaterial({ color: 0x2b3a55, roughness: 0.38, metalness: 0.45 }));
+    podium.position.y = -0.18; podium.receiveShadow = true; podium.castShadow = true; scene.add(podium);
+    const podiumStep = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.35, 0.18, 56),
+      new THREE.MeshStandardMaterial({ color: 0x1c2942, roughness: 0.55, metalness: 0.3 }));
+    podiumStep.position.y = -0.45; podiumStep.receiveShadow = true; scene.add(podiumStep);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(2.36, 0.035, 10, 72),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.1, roughness: 0.3 }));
+    rimRing.rotation.x = Math.PI / 2; rimRing.position.y = 0.01; scene.add(rimRing);
+    const backdrop = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 16, 48, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0x141e38, roughness: 0.95, metalness: 0.02, side: THREE.BackSide }));
+    backdrop.position.set(0, 5.5, -2); backdrop.receiveShadow = true; scene.add(backdrop);
+    const spot = new THREE.SpotLight(0xfff2d9, 55, 40, 0.55, 0.65, 1.6); // one key light, from upper right
+    spot.position.set(6, 13, 7); spot.target.position.set(0, 1, 0); scene.add(spot, spot.target);
 
     const activeGroup = new THREE.Group();
     scene.add(activeGroup);
@@ -370,7 +396,7 @@
     // ========================================================================
     // 2. 2D RENDERERS — each template family has its OWN renderer, palette,
     //    props and motion language. All deterministic (seeded, time-driven,
-    //    no Math.random, no external assets) and resolution-independent:
+    //    no Math.random in the render path) and resolution-independent:
     //    coordinates are authored at 720x1280 and scaled by S = W/720, so
     //    the same code renders card posters (270x480), preview (720x1280)
     //    and export (1080x1920).
@@ -396,6 +422,44 @@
     const easeInOutCubic = (t) => { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
     const easeOutBack = (t, s = 1.70158) => { t = clamp01(t); return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2); };
     const seeded = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+    // simplex-noise 4.0.3 (MIT, Jonas Wagner), seeded with a deterministic
+    // PRNG so terrain/cloud fields are identical in preview and export.
+    const mulberry32 = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const noise2D = createNoise2D(mulberry32(0x70f09e));
+    const fbm = (x, y) => noise2D(x, y) * 0.65 + noise2D(x * 2.13 + 5.2, y * 2.13 + 1.3) * 0.35;
+    // Organic ridge silhouette: noise-displaced horizon, filled to baseY.
+    function noiseRidge(ctx, W, baseY, amp, S, seedOff, fill, parallax = 0) {
+      ctx.save(); ctx.fillStyle = fill; ctx.beginPath();
+      for (let x = -40 * S; x <= W + 40 * S; x += 18 * S) {
+        const y = baseY + fbm(x / (260 * S) + seedOff, seedOff * 0.7) * amp;
+        x <= -39 * S ? ctx.moveTo(x + parallax, y) : ctx.lineTo(x + parallax, y);
+      }
+      ctx.lineTo(W + 40 * S, baseY + amp * 2.4); ctx.lineTo(-40 * S, baseY + amp * 2.4);
+      ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    // Elongated cast shadow thrown away from the key light (upper right in
+    // every template world, so shadows consistently fall lower-left).
+    function castShadow(ctx, x, y, len, wid, alpha = 0.18) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(0.16); ctx.fillStyle = `rgba(18,14,8,${alpha})`;
+      ctx.beginPath(); ctx.ellipse(-len * 0.42, 0, len * 0.58, wid, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(18,14,8,${alpha * 0.5})`;
+      ctx.beginPath(); ctx.ellipse(-len * 0.3, 0, len * 0.4, wid * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    function softVignette(ctx, W, H, alpha = 0.22) {
+      const g = ctx.createRadialGradient(W / 2, H * 0.46, W * 0.42, W / 2, H * 0.5, H * 0.72);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${alpha})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+    // Restrained crayon cloud: a few overlapping noise-placed puffs.
+    function crayonCloud(ctx, cx, cy, scale, S, color, alpha, seedOff) {
+      ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = color;
+      for (let i = 0; i < 5; i++) {
+        const ox = (i - 2) * 34 * S * scale, oy = fbm(seedOff + i * 0.8, seedOff) * 12 * S;
+        ctx.beginPath(); ctx.ellipse(cx + ox, cy + oy, (44 - Math.abs(i - 2) * 8) * S * scale, 17 * S * scale, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // ---- Hand-drawn art system -------------------------------------------
     // Quality here is restraint, not effects: rough crayon line that boils
@@ -585,6 +649,9 @@
       });
       ctx.lineWidth = 3 * S; ctx.beginPath(); // nose hint
       ctx.moveTo(hx + lookX, hy + 1 * S); ctx.quadraticCurveTo(hx + (5 + intent * 3) * S + lookX, hy + 8 * S, hx + lookX, hy + 11 * S); ctx.stroke();
+      ctx.lineWidth = 2.6 * S; // upper eyelid creases
+      [-14, 14].forEach((dx) => { ctx.beginPath();
+        ctx.arc(hx + dx * S + lookX, hy - 8 * S + lookY, 7.5 * S, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); });
       const open = pose.mouth * (0.35 + intent * 0.65);
       ctx.lineWidth = 3.8 * S; ctx.beginPath();
       if (open > 0.55) { ctx.ellipse(hx + lookX, hy + 20 * S, 8 * S, (3 + open * 6) * S, 0, 0, Math.PI * 2); ctx.fill(); }
@@ -656,7 +723,10 @@
       const ink = blueprint ? '#eaf4ff' : '#243044';
       const accent = blueprint ? '#38e1ff' : '#e8930c';
       const fillA = blueprint ? '#1d4e89' : '#c98a4b';
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, blueprint ? '#163a6e' : '#f9efdb'); sky.addColorStop(0.62, bg);
+      sky.addColorStop(1, blueprint ? '#0d2650' : '#efe3c8');
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
       // Faint board grid
       // Barely-there board lines: the page is mostly negative space.
       ctx.strokeStyle = blueprint ? 'rgba(147,197,253,0.10)' : 'rgba(36,48,68,0.05)';
@@ -672,12 +742,46 @@
       const camP = smoother(seg(p, 0.08, 0.62));
       const zoom = 1 + 0.05 * camP * (1 + (shot.index % 3) * 0.3);
       ctx.translate(W / 2 - camP * 14 * S, H * 0.55); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.55);
-      // Atmospheric depth: one faded distant hill line, mostly negative space.
-      ctx.strokeStyle = blueprint ? 'rgba(147,197,253,0.20)' : 'rgba(36,48,68,0.13)';
-      ctx.lineWidth = 3 * S; ctx.beginPath();
-      ctx.moveTo(0, groundY - 120 * S);
-      ctx.quadraticCurveTo(W * 0.3, groundY - 185 * S, W * 0.55, groundY - 128 * S);
-      ctx.quadraticCurveTo(W * 0.8, groundY - 175 * S, W, groundY - 118 * S); ctx.stroke();
+      // Layered parchment landscape (fg/mid/bg with parallax against the
+      // camera push-in, atmospheric perspective: farther = paler + softer).
+      const par = camP * 10 * S;
+      crayonCloud(ctx, W * 0.24 - par * 0.4, H * 0.24, 0.9, S, blueprint ? '#93c5fd' : '#ffffff', blueprint ? 0.16 : 0.55, seed + 2);
+      crayonCloud(ctx, W * 0.72 - par * 0.55, H * 0.19, 0.7, S, blueprint ? '#93c5fd' : '#ffffff', blueprint ? 0.13 : 0.45, seed + 9);
+      noiseRidge(ctx, W, groundY - 128 * S, 34 * S, S, seed * 0.13, blueprint ? 'rgba(56,110,180,0.35)' : 'rgba(176,164,120,0.38)', -par * 0.35);
+      noiseRidge(ctx, W, groundY - 62 * S, 26 * S, S, seed * 0.29 + 4, blueprint ? 'rgba(38,84,150,0.5)' : 'rgba(148,140,96,0.42)', -par * 0.7);
+      // Ground plane: warm tint below the horizon so feet sit ON something.
+      ctx.fillStyle = blueprint ? 'rgba(10,32,68,0.55)' : 'rgba(214,192,148,0.5)';
+      ctx.fillRect(-40 * S, groundY, W + 80 * S, H - groundY + 40 * S);
+      grainIn(ctx, 0, groundY, W, H - groundY, blueprint ? '#93c5fd' : '#a98a52', S, seed + 21);
+      // Worn path receding to the horizon (perspective anchor for the walk).
+      ctx.fillStyle = blueprint ? 'rgba(147,197,253,0.14)' : 'rgba(255,250,232,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(W * 0.16, H + 10 * S); ctx.lineTo(W * 0.34, groundY + 4 * S);
+      ctx.lineTo(W * 0.47, groundY + 4 * S); ctx.lineTo(W * 0.52, H + 10 * S); ctx.closePath(); ctx.fill();
+      for (let i = 0; i < 7; i++) { // path stones, shrinking with distance
+        const q = i / 6, sy = lerpN(H * 0.97, groundY + 18 * S, q);
+        contactShadow(ctx, lerpN(W * 0.34, W * 0.405, q) + jitter(seed + i * 7, 16 * S), sy, (26 - q * 17) * S, (7 - q * 4) * S, 0.13);
+      }
+      // Fence receding left-to-centre + one grounded tree (mid layer).
+      ctx.strokeStyle = blueprint ? 'rgba(180,220,255,0.65)' : 'rgba(101,72,40,0.75)'; ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const q = i / 5, fx = lerpN(W * 0.03, W * 0.42, q) - par * (0.5 + q * 0.4);
+        const fh = lerpN(64, 34, q) * S, fy = groundY - lerpN(2, 14, q) * S;
+        ctx.lineWidth = lerpN(6, 3.5, q) * S;
+        ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + jitter(seed + i * 3, 3 * S), fy - fh); ctx.stroke();
+        if (i > 0) { ctx.lineWidth = 3.4 * S; ctx.beginPath();
+          ctx.moveTo(lerpN(W * 0.03, W * 0.42, (i - 1) / 5) - par, fy - fh * 0.72); ctx.lineTo(fx, fy - fh * 0.72); ctx.stroke(); }
+      }
+      const treeX = W * 0.09 - par * 0.8, sway = Math.sin(localT * 1.1 - 0.6) * 3 * S; // canopy lags the breeze
+      castShadow(ctx, treeX, groundY + 6 * S, 120 * S, 11 * S, 0.16);
+      tapered(ctx, [[treeX, groundY], [treeX + 6 * S, groundY - 92 * S], [treeX + 16 * S + sway * 0.4, groundY - 150 * S]],
+        [15, 10, 6].map(v => v * S), blueprint ? '#7fb6e8' : '#6b4a2a');
+      [[0, -178, 62], [-44, -148, 44], [46, -152, 48]].forEach(([ox, oy, r], ci) => {
+        ctx.fillStyle = blueprint ? 'rgba(56,150,220,0.4)' : 'rgba(110,140,74,0.5)';
+        ctx.beginPath(); ctx.arc(treeX + (ox + sway * (ci + 1) * 0.5) * S, groundY + oy * S, r * S, 0, Math.PI * 2); ctx.fill();
+        crayonCircle(ctx, treeX + (ox + sway * (ci + 1) * 0.5) * S, groundY + oy * S, r * S,
+          blueprint ? 'rgba(180,220,255,0.7)' : 'rgba(74,102,48,0.8)', 3.4 * S, S, localT, seed + 40 + ci);
+      });
 
       crayonLine(ctx, [[50 * S, groundY], [W * 0.4, groundY + 3 * S], [W - 50 * S, groundY - 2 * S]], ink, 4.5 * S, S, localT, seed);
       for (let i = 0; i < 9; i++) rc.line((80 + i * 68) * S, groundY + 6 * S, (62 + i * 68) * S, groundY + 24 * S, { stroke: ink, strokeWidth: 2.4 * S, roughness: 2, seed: seed + i });
@@ -689,7 +793,7 @@
       const propType = shot.prop || 'cupboard';
       if (propType === 'cupboard') {
         const bx = W * 0.55, by = groundY - 300 * S, bw = 215 * S, bh = 300 * S;
-        contactShadow(ctx, bx + bw / 2, groundY + 8 * S, bw * 0.58, 16 * S, 0.20);
+        contactShadow(ctx, bx + bw / 2, groundY + 8 * S, bw * 0.58, 16 * S, 0.20); castShadow(ctx, bx + bw * 0.4, groundY + 12 * S, 190 * S, 15 * S, 0.15);
         // Side + top planes (restrained 2.5D depth, darker core-shadow side)
         ctx.fillStyle = blueprint ? 'rgba(13,40,80,0.85)' : 'rgba(122,74,33,0.55)';
         ctx.beginPath(); ctx.moveTo(bx + bw, by + 14 * S); ctx.lineTo(bx + bw + 26 * S, by - 12 * S);
@@ -699,6 +803,10 @@
         ctx.lineTo(bx + bw + 26 * S, by - 26 * S); ctx.lineTo(bx + bw, by); ctx.closePath(); ctx.fill();
         rc.rectangle(bx, by, bw, bh, { stroke: ink, fill: fillA, fillStyle: 'hachure', fillWeight: 3 * S, hachureGap: 11 * S, strokeWidth: 3.5 * S, roughness: 2, seed: seed + 1 });
         grainIn(ctx, bx, by, bw, bh, blueprint ? '#93c5fd' : '#7c4a21', S, seed + 3);
+        ctx.strokeStyle = blueprint ? 'rgba(180,220,255,0.35)' : 'rgba(90,52,20,0.4)'; ctx.lineWidth = 2.2 * S; // wood grain
+        for (let gi = 0; gi < 5; gi++) { ctx.beginPath();
+          for (let gx = 0; gx <= 8; gx++) { const px2 = bx + (gx / 8) * bw, py2 = by + (34 + gi * 58) * S + fbm(gx * 0.7 + seed, gi * 2.1) * 7 * S;
+            gx === 0 ? ctx.moveTo(px2, py2) : ctx.lineTo(px2, py2); } ctx.stroke(); }
         rc.line(bx, by + 78 * S, bx + bw, by + 78 * S, { stroke: ink, strokeWidth: 3 * S, roughness: 1.8, seed: seed + 5 });
         // Door swings open as the character points at it (anticipation + overshoot)
         const open = clamp01(spring01(p, 0.38, 0.72, 3.8, 7)); // delayed reaction: door answers the point, then settles
@@ -720,7 +828,7 @@
         }
       } else if (propType === 'chart') {
         const baseX = W * 0.52, vals = [120, 205, 300];
-        contactShadow(ctx, baseX + 105 * S, groundY + 8 * S, 150 * S, 14 * S, 0.16);
+        contactShadow(ctx, baseX + 105 * S, groundY + 8 * S, 150 * S, 14 * S, 0.16); castShadow(ctx, baseX + 80 * S, groundY + 12 * S, 220 * S, 14 * S, 0.13);
         vals.forEach((bh, bi) => {
           const grow = easeOutBack(seg(p, 0.14 + bi * 0.16, 0.5 + bi * 0.16), 1.6);
           const curH = Math.max(2, bh * grow) * S, bw2 = 56 * S * (1 + Math.max(0, grow - 1) * 0.7);
@@ -746,7 +854,7 @@
         grainIn(ctx, sunX - 58 * S, sunY - 58 * S, 116 * S, 116 * S, '#92400e', S, seed + 4);
         crayonCircle(ctx, sunX, sunY, 58 * S, accent, 5 * S, S, localT, seed + 4);
         for (let i = 0; i < 8; i++) {
-          const a = localT * 0.25 + i * Math.PI / 4;
+          const a = Math.sin(localT * 0.45) * 0.14 + i * Math.PI / 4;
           rc.line(sunX + Math.cos(a) * 72 * S, sunY + Math.sin(a) * 72 * S, sunX + Math.cos(a) * 96 * S, sunY + Math.sin(a) * 96 * S,
             { stroke: accent, strokeWidth: 5 * S, roughness: 1.8, seed: seed + 20 + i });
         }
@@ -785,6 +893,7 @@
       const limb = { stroke: ink, strokeWidth: 5 * S, roughness: 1.8, seed: seed + 10 };
       const footL = { x: cx + pose.left.x * 40 * S, y: groundY - pose.left.lift * 34 * S + pose.enterY * S };
       const footR = { x: cx + pose.right.x * 40 * S, y: groundY - pose.right.lift * 34 * S + pose.enterY * S };
+      castShadow(ctx, cx + 10 * S, groundY + 12 * S, 150 * S, 13 * S, 0.16);
       // Contact shadows tighten/darken as each foot plants.
       contactShadow(ctx, footL.x + 6 * S, groundY + 7 * S, (30 - pose.left.lift * 10) * S, 8 * S, 0.26 - pose.left.lift * 0.13);
       contactShadow(ctx, footR.x + 6 * S, groundY + 7 * S, (30 - pose.right.lift * 10) * S, 8 * S, 0.26 - pose.right.lift * 0.13);
@@ -809,7 +918,7 @@
       ctx.quadraticCurveTo(cx + hemSwing, hemY + 7 * S, cx - 21 * S + hemSwing, hemY);
       ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
       ctx.save(); ctx.clip(); // fold lines + hatched core shadow on the far side
-      hatchIn(ctx, cx + 4 * S, shoulderY, 20 * S, hemY - shoulderY, '#7c2d12', S, 0.20, 10);
+      hatchIn(ctx, cx - 22 * S, shoulderY, 20 * S, hemY - shoulderY, '#7c2d12', S, 0.20, 10);
       ctx.strokeStyle = 'rgba(124,45,18,0.55)'; ctx.lineWidth = 2.4 * S; ctx.lineCap = 'round';
       [-8, 2].forEach((fx, fi) => {
         ctx.beginPath(); ctx.moveTo(shX + fx * S, shoulderY + 26 * S);
@@ -850,7 +959,7 @@
       ctx.fillStyle = blueprint ? '#eaf4ff' : '#fff3df';
       ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.fill();
       ctx.save(); ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.clip();
-      hatchIn(ctx, headX + headR * 0.35, headY - headR, headR * 0.75, headR * 2, '#b45309', S, 0.13, 9);
+      hatchIn(ctx, headX - headR * 1.05, headY - headR, headR * 0.72, headR * 2, '#b45309', S, 0.13, 9);
       ctx.fillStyle = 'rgba(220,90,60,0.30)';
       ctx.beginPath(); ctx.ellipse(headX - 19 * S, headY + 13 * S, 8 * S, 5.5 * S, 0, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3.5 * S;
@@ -864,7 +973,16 @@
         [headX + 2 * S + hairLag * 1.3, headY - headR - 6 * S],
         [headX + 16 * S + hairLag, headY - headR + 8 * S]], ink, 5 * S, S, localT, seed + 17);
       faceActing(ctx, headX, headY, headR, S, '#16213a', pose, pt);
+      // Foreground grass tufts (nearest layer, darker, bottom corners only)
+      ctx.strokeStyle = blueprint ? 'rgba(120,190,255,0.8)' : 'rgba(74,102,48,0.85)'; ctx.lineCap = 'round';
+      for (let i = 0; i < 16; i++) {
+        const gx = (i < 8 ? seeded(seed + i * 13) * W * 0.2 : W * (0.8 + seeded(seed + i * 13) * 0.2));
+        const gh = (34 + seeded(seed + i * 17) * 42) * S, bend = Math.sin(localT * 1.6 - i * 0.5) * 6 * S;
+        ctx.lineWidth = 4 * S; ctx.beginPath(); ctx.moveTo(gx, H + 6 * S);
+        ctx.quadraticCurveTo(gx + bend * 0.4, H - gh * 0.6, gx + bend, H - gh); ctx.stroke();
+      }
       ctx.restore();
+      softVignette(ctx, W, H, blueprint ? 0.3 : 0.14);
 
       if (shot.badge) { // sketchy callout pops in with overshoot
         const pop = Math.max(0.01, easeOutBack(seg(p, 0, 0.18), 1.8));
@@ -925,11 +1043,56 @@
       hatchIn(ctx, W * 0.72 + 30 * S, H * 0.3 - 125 * S, 100 * S, 250 * S, '#92400e', S, 0.22, 15); // terminator core shadow
       ctx.strokeStyle = 'rgba(255,247,237,0.8)'; ctx.lineWidth = 4 * S;
       ctx.beginPath(); ctx.arc(W * 0.72, H * 0.3, 119 * S, -2.4, -0.7); ctx.stroke(); ctx.restore();
-      // Distant ridge, atmospheric fade behind the action
-      ctx.fillStyle = 'rgba(30,41,82,0.55)'; ctx.beginPath();
-      ctx.moveTo(0, H * 0.62); ctx.lineTo(W * 0.22, H * 0.5); ctx.lineTo(W * 0.45, H * 0.6);
-      ctx.lineTo(W * 0.68, H * 0.52); ctx.lineTo(W, H * 0.63); ctx.lineTo(W, H * 0.7); ctx.lineTo(0, H * 0.7);
-      ctx.closePath(); ctx.fill();
+      // Cloud band drifting across the moon (p-driven: clean loop point)
+      crayonCloud(ctx, W * (0.58 + p * 0.16), H * 0.27, 1.25, S, '#0a0f22', 0.72, 77);
+      crayonCloud(ctx, W * (0.2 + p * 0.1), H * 0.16, 0.9, S, '#0d1430', 0.6, 91);
+      // Layered moonlit world: far noise ridge -> temple + rooftops -> bamboo.
+      // Atmospheric perspective: each nearer layer is darker and sharper.
+      noiseRidge(ctx, W, H * 0.585, 30 * S, S, 31.7, 'rgba(38,52,102,0.55)');
+      ctx.fillStyle = 'rgba(18,26,56,0.92)';
+      // Pagoda silhouette, far left
+      const pagX = W * 0.1, pagBase = H * 0.66;
+      ctx.fillRect(pagX - 26 * S, pagBase - 190 * S, 52 * S, 190 * S);
+      for (let tier = 0; tier < 3; tier++) {
+        const tw = (118 - tier * 26) * S, ty = pagBase - (96 + tier * 62) * S;
+        ctx.beginPath(); ctx.moveTo(pagX - tw / 2, ty); ctx.quadraticCurveTo(pagX, ty - 30 * S, pagX + tw / 2, ty);
+        ctx.lineTo(pagX + tw * 0.34, ty + 12 * S); ctx.lineTo(pagX - tw * 0.34, ty + 12 * S); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillRect(pagX - 3 * S, pagBase - 262 * S, 6 * S, 44 * S); // spire
+      ctx.fillStyle = 'rgba(251,191,36,0.85)'; // two lit windows, restrained
+      ctx.fillRect(pagX - 13 * S, pagBase - 150 * S, 10 * S, 15 * S);
+      ctx.fillRect(pagX + 5 * S, pagBase - 84 * S, 10 * S, 15 * S);
+      // Rooftop row receding right, amber rim on the moon-facing eaves
+      ctx.fillStyle = 'rgba(10,15,34,0.96)';
+      [[0.3, 0.645, 150], [0.52, 0.63, 185], [0.78, 0.65, 165]].forEach(([fx, fy, rw]) => {
+        const rx = W * fx, ry = H * fy;
+        ctx.fillRect(rx - rw * 0.36 * S, ry, rw * 0.72 * S, H * 0.7 - ry);
+        ctx.beginPath(); ctx.moveTo(rx - rw * 0.55 * S, ry + 8 * S);
+        ctx.quadraticCurveTo(rx, ry - 44 * S, rx + rw * 0.55 * S, ry + 8 * S);
+        ctx.lineTo(rx + rw * 0.4 * S, ry + 20 * S); ctx.lineTo(rx - rw * 0.4 * S, ry + 20 * S); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(249,115,22,0.5)'; ctx.lineWidth = 3 * S;
+        ctx.beginPath(); ctx.moveTo(rx + rw * 0.08 * S, ry - 34 * S);
+        ctx.quadraticCurveTo(rx + rw * 0.34 * S, ry - 18 * S, rx + rw * 0.55 * S, ry + 8 * S); ctx.stroke();
+      });
+      // Mid bamboo grove, faded; stalks sway with lag up their height
+      for (let i = 0; i < 7; i++) {
+        const bx2 = W * (0.04 + i * 0.045) + seeded(i * 7 + 3) * 18 * S;
+        const bh2 = (300 + seeded(i * 11) * 190) * S, sway = Math.sin(localT * 0.9 - i * 0.7) * 7 * S;
+        ctx.strokeStyle = 'rgba(30,58,64,0.75)'; ctx.lineWidth = 7 * S; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(bx2, H * 0.7);
+        ctx.quadraticCurveTo(bx2 + sway * 0.3, H * 0.7 - bh2 * 0.55, bx2 + sway, H * 0.7 - bh2); ctx.stroke();
+        ctx.strokeStyle = 'rgba(52,96,96,0.55)'; ctx.lineWidth = 2.6 * S;
+        for (let segI = 1; segI < 5; segI++) { const q = segI / 5;
+          ctx.beginPath(); ctx.moveTo(bx2 + sway * q * q - 6 * S, H * 0.7 - bh2 * q);
+          ctx.lineTo(bx2 + sway * q * q + 6 * S, H * 0.7 - bh2 * q); ctx.stroke(); }
+      }
+      // Mist bands between layers
+      [0.6, 0.665].forEach((fy, mi) => {
+        const mg = ctx.createLinearGradient(0, H * (fy - 0.025), 0, H * (fy + 0.025));
+        mg.addColorStop(0, 'rgba(148,184,255,0)'); mg.addColorStop(0.5, `rgba(148,184,255,${0.13 - mi * 0.04})`);
+        mg.addColorStop(1, 'rgba(148,184,255,0)');
+        ctx.fillStyle = mg; ctx.fillRect(0, H * (fy - 0.025), W, H * 0.05);
+      });
 
       const groundY = H * 0.7, propType = shot.prop || 'bridge';
       ctx.fillStyle = '#04060f';
@@ -958,6 +1121,10 @@
         ctx.fillRect(W * 0.58 + 190 * S, groundY - 330 * S, 70 * S, 330 * S);
         ctx.fillRect(W * 0.58, groundY - 330 * S, 260 * S, 54 * S);
         for (let i = 0; i < 5; i++) ctx.fillRect((W * 0.58) + i * 56 * S, groundY - 362 * S, 30 * S, 34 * S);
+        grainIn(ctx, W * 0.58, groundY - 330 * S, 260 * S, 330 * S, '#64748b', S, 55); // stone texture
+        ctx.strokeStyle = 'rgba(100,116,139,0.5)'; ctx.lineWidth = 2.4 * S; // stone courses
+        for (let rowI = 1; rowI < 6; rowI++) { ctx.beginPath();
+          ctx.moveTo(W * 0.58, groundY - 330 * S + rowI * 55 * S); ctx.lineTo(W * 0.58 + 260 * S, groundY - 330 * S + rowI * 55 * S); ctx.stroke(); }
         ctx.strokeStyle = '#f97316'; ctx.lineWidth = 3 * S;
         ctx.strokeRect(W * 0.58, groundY - 330 * S, 260 * S, 330 * S);
         const flap = Math.sin(localT * 7) * 10 * S; // banner flutters
@@ -995,6 +1162,7 @@
       const headX = cx + 18 * S + lunge * 20 * S, headY = shoulderY - 50 * S;
       contactShadow(ctx, backFoot.x + 8 * S, groundY + 8 * S, 42 * S, 9 * S, 0.5);
       contactShadow(ctx, frontFoot.x + 8 * S, groundY + 8 * S, 42 * S, 9 * S, 0.5 - (groundY - frontFoot.y) / S * 0.02);
+      castShadow(ctx, cx + 16 * S, groundY + 14 * S, 260 * S, 16 * S, 0.4);
       contactShadow(ctx, cx, groundY + 10 * S, 110 * S, 13 * S, 0.35);
       const swordHand = { x: headX + lerpN(40, 98, slashing) * S - crouch * 36 * S,
                           y: shoulderY + lerpN(58, -8, slashing) * S - crouch * 30 * S };
@@ -1079,16 +1247,33 @@
         }
         ctx.restore();
       }
+      // Foreground bamboo silhouettes framing the edges (nearest layer)
+      ctx.strokeStyle = '#02040a'; ctx.lineCap = 'round';
+      [[W * 0.015, 13, 0], [W * 0.055, 9, 2.2], [W * 0.975, 12, 4.1]].forEach(([bx3, bw3, ph]) => {
+        const sway3 = Math.sin(localT * 0.8 - ph) * 9 * S;
+        ctx.lineWidth = bw3 * S; ctx.beginPath(); ctx.moveTo(bx3, H);
+        ctx.quadraticCurveTo(bx3 + sway3 * 0.3, H * 0.55, bx3 + sway3, H * 0.18); ctx.stroke();
+        ctx.lineWidth = 3 * S; ctx.strokeStyle = 'rgba(249,115,22,0.35)'; // moon rim
+        ctx.beginPath(); ctx.moveTo(bx3 + bw3 * 0.5 * S, H);
+        ctx.quadraticCurveTo(bx3 + sway3 * 0.3 + bw3 * 0.5 * S, H * 0.55, bx3 + sway3 + bw3 * 0.5 * S, H * 0.18); ctx.stroke();
+        ctx.strokeStyle = '#02040a';
+        for (let li = 0; li < 4; li++) { const ly = H * (0.3 + li * 0.16), dir = bx3 < W / 2 ? 1 : -1;
+          ctx.lineWidth = 5 * S; ctx.beginPath(); ctx.moveTo(bx3 + sway3 * (1 - li * 0.18), ly);
+          ctx.quadraticCurveTo(bx3 + dir * 44 * S, ly - 16 * S, bx3 + dir * 78 * S, ly + 8 * S); ctx.stroke(); }
+      });
       ctx.restore();
+      softVignette(ctx, W, H, 0.34);
 
-      // Rising embers (seeded, wrap deterministically)
+      // Rising embers (seeded, wrap deterministically; fade at both ends
+      // of the rise so the loop point never pops)
       for (let i = 0; i < 18; i++) {
         const rise = (seeded(i * 19) + localT * (0.05 + seeded(i * 23) * 0.09)) % 1;
         const x = seeded(i * 29) * W + Math.sin(localT * (1.5 + seeded(i) * 2) + i) * 22 * S;
         const y = H - rise * H * 0.92;
-        ctx.fillStyle = i % 3 ? 'rgba(249,115,22,0.85)' : 'rgba(251,191,36,0.95)';
+        ctx.globalAlpha = Math.sin(rise * Math.PI); ctx.fillStyle = i % 3 ? 'rgba(249,115,22,0.85)' : 'rgba(251,191,36,0.95)';
         ctx.beginPath(); ctx.arc(x, y, (1.6 + seeded(i * 31) * 3.2) * S * (0.7 + 0.3 * Math.sin(localT * 8 + i * 2.4)), 0, Math.PI * 2); ctx.fill();
       }
+      ctx.globalAlpha = 1;
       // Comic panel frame + jagged caption box
       ctx.strokeStyle = 'rgba(248,250,252,0.85)'; ctx.lineWidth = 5 * S;
       ctx.strokeRect(20 * S, 20 * S, W - 40 * S, H - 40 * S);
@@ -1108,14 +1293,45 @@
     // ---- NEW: Whiteboard Explainer (marker diagrams, stroke by stroke) ----
     function drawWhiteboardScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
       const S = W / 720;
-      ctx.fillStyle = '#fdfdf7'; ctx.fillRect(0, 0, W, H);
+      // Room: warm wall, floorboards in perspective, board hung with a
+      // soft cast shadow, window light falling from the upper left.
+      const wall = ctx.createLinearGradient(0, 0, 0, H);
+      wall.addColorStop(0, '#e8e2d4'); wall.addColorStop(0.86, '#ded4c0'); wall.addColorStop(1, '#cbb894'); ctx.fillStyle = wall; ctx.fillRect(0, 0, W, H);
+      const floorY = H * 0.905;
+      ctx.fillStyle = '#b9906a'; ctx.fillRect(0, floorY, W, H - floorY);
+      ctx.strokeStyle = 'rgba(90,58,32,0.45)'; ctx.lineWidth = 2.6 * S;
+      for (let i = -3; i <= 3; i++) { ctx.beginPath(); // boards converge to a vanishing point
+        ctx.moveTo(W / 2 + i * W * 0.3, H); ctx.lineTo(W / 2 + i * W * 0.11, floorY); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(W, floorY); ctx.stroke();
+      grainIn(ctx, 0, floorY, W, H - floorY, '#7c5230', S, 93); // wood grain
+      ctx.fillStyle = 'rgba(60,48,30,0.28)'; ctx.fillRect(30 * S, 44 * S, W - 44 * S, H * 0.845); // board cast shadow
+      ctx.fillStyle = '#fdfdf7'; ctx.fillRect(22 * S, 30 * S, W - 44 * S, H * 0.845);
       paperGrain(ctx, W, H, S, '#94a3b8', 0.10, 900 + shot.index * 41);
       ctx.fillStyle = 'rgba(37,99,235,0.13)';
-      for (let x = 54 * S; x < W; x += 72 * S) for (let y = 54 * S; y < H; y += 72 * S) { ctx.beginPath(); ctx.arc(x, y, 2.4 * S, 0, Math.PI * 2); ctx.fill(); }
-      crayonLine(ctx, [[16 * S, 16 * S], [W - 16 * S, 18 * S], [W - 18 * S, H - 16 * S], [18 * S, H - 18 * S], [16 * S, 16 * S]], '#334155', 6 * S, S, localT, 77);
+      for (let x = 54 * S; x < W - 30 * S; x += 72 * S) for (let y = 70 * S; y < H * 0.86; y += 72 * S) { ctx.beginPath(); ctx.arc(x, y, 2.4 * S, 0, Math.PI * 2); ctx.fill(); }
+      const winLight = ctx.createLinearGradient(0, 0, W, H * 0.7);
+      winLight.addColorStop(0, 'rgba(255,244,200,0.20)'); winLight.addColorStop(0.55, 'rgba(255,244,200,0)');
+      ctx.fillStyle = winLight; ctx.fillRect(22 * S, 30 * S, W - 44 * S, H * 0.845);
+      crayonLine(ctx, [[22 * S, 30 * S], [W - 22 * S, 32 * S], [W - 24 * S, H * 0.875], [24 * S, H * 0.873], [22 * S, 30 * S]], '#334155', 6 * S, S, localT, 77);
+      // Restrained plant on the floor, right corner (room scale cue)
+      const plantX = W * 0.9, plantY = floorY + 34 * S;
+      castShadow(ctx, plantX, plantY + 4 * S, 90 * S, 9 * S, 0.2);
+      ctx.fillStyle = '#b45309'; ctx.beginPath();
+      ctx.moveTo(plantX - 30 * S, plantY - 52 * S); ctx.lineTo(plantX + 30 * S, plantY - 52 * S);
+      ctx.lineTo(plantX + 22 * S, plantY); ctx.lineTo(plantX - 22 * S, plantY); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(120,60,20,0.6)'; ctx.lineWidth = 3 * S;
+      ctx.beginPath(); ctx.moveTo(plantX - 30 * S, plantY - 40 * S); ctx.lineTo(plantX + 30 * S, plantY - 40 * S); ctx.stroke();
+      for (let li = 0; li < 6; li++) {
+        const la = -Math.PI / 2 + (li - 2.5) * 0.42, ll = (86 + seeded(li * 7 + 2) * 44) * S;
+        const swayL = Math.sin(localT * 1.2 - li * 0.6) * 5 * S; // leaves lag, tips move most
+        ctx.strokeStyle = li % 2 ? '#3f7a3a' : '#2f612c'; ctx.lineWidth = 6 * S; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(plantX, plantY - 50 * S);
+        ctx.quadraticCurveTo(plantX + Math.cos(la) * ll * 0.5, plantY - 50 * S + Math.sin(la) * ll * 0.6,
+          plantX + Math.cos(la) * ll + swayL, plantY - 50 * S + Math.sin(la) * ll); ctx.stroke();
+      }
       // Marker tray
-      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(W * 0.3, H - 44 * S, W * 0.4, 16 * S);
-      ['#2563eb', '#dc2626', '#111827'].forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(W * (0.36 + i * 0.11), H - 58 * S, 52 * S, 14 * S); });
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(W * 0.3, H * 0.875 - 14 * S, W * 0.4, 16 * S);
+      ['#2563eb', '#dc2626', '#111827'].forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(W * (0.36 + i * 0.11), H * 0.875 - 28 * S, 52 * S, 14 * S); });
 
       const blue = '#2563eb', red = '#dc2626', black = '#1f2937';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1246,6 +1462,9 @@
       ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(-6 * S, -4 * S, 5 * S, 72 * S); // barrel highlight
       hatchIn(ctx, 2 * S, -8 * S, 7 * S, 80 * S, '#172554', S, 0.25, 9); // core shadow side
       ctx.fillStyle = '#1e3a8a'; ctx.beginPath(); ctx.moveTo(-9 * S, -8 * S); ctx.lineTo(9 * S, -8 * S); ctx.lineTo(0, -26 * S); ctx.closePath(); ctx.fill();
+      tapered(ctx, [[150 * S, 168 * S], [86 * S, 104 * S], [34 * S, 40 * S]], [46, 38, 30].map(v => v * S), '#2563eb'); // forearm + sleeve
+      ctx.strokeStyle = 'rgba(23,37,84,0.55)'; ctx.lineWidth = 3 * S; // sleeve fold
+      ctx.beginPath(); ctx.moveTo(96 * S, 128 * S); ctx.quadraticCurveTo(76 * S, 104 * S, 84 * S, 82 * S); ctx.stroke();
       ctx.fillStyle = '#f2c79b'; // palm behind barrel
       ctx.beginPath(); ctx.ellipse(30 * S, 34 * S, 30 * S, 26 * S, 0.5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#c98a5a'; ctx.lineWidth = 2.6 * S;
@@ -1266,6 +1485,7 @@
       const shY = hipY - 84 * S * pose.squashY, shX = px + pose.lean * 90 * S;
       const headR = 33 * S, headX = shX + 3 * S, headY = shY - headR - 8 * S;
       const footL = { x: px - 36 * S, y: groundY }, footR = { x: px + 40 * S, y: groundY };
+      castShadow(ctx, px + 12 * S, groundY + 10 * S, 130 * S, 11 * S, 0.18);
       contactShadow(ctx, footL.x + 5 * S, groundY + 6 * S, 28 * S, 7 * S, 0.20);
       contactShadow(ctx, footR.x + 5 * S, groundY + 6 * S, 28 * S, 7 * S, 0.20);
       const kneeL = ikJoint(px - 10 * S, hipY, footL.x, footL.y - 6 * S, 54 * S, 54 * S, 1);
@@ -1283,7 +1503,7 @@
       ctx.quadraticCurveTo(px + 19 * S, (hipY + shY) / 2, px + 21 * S + hemSwing, hipY + 10 * S);
       ctx.closePath(); ctx.fill();
       ctx.save(); ctx.clip();
-      hatchIn(ctx, px + 5 * S, shY, 17 * S, hipY - shY + 10 * S, '#172554', S, 0.22, 10);
+      hatchIn(ctx, px - 21 * S, shY, 17 * S, hipY - shY + 10 * S, '#172554', S, 0.22, 10);
       ctx.strokeStyle = 'rgba(23,37,84,0.55)'; ctx.lineWidth = 2.4 * S;
       ctx.beginPath(); ctx.moveTo(shX - 5 * S, shY + 24 * S);
       ctx.quadraticCurveTo(px - 3 * S, (hipY + shY) / 2, px + hemSwing, hipY + 4 * S); ctx.stroke();
@@ -1305,7 +1525,7 @@
       drawHand(ctx, elbL.tx, elbL.ty, S, '#f2c79b', 2.5, 0);
       ctx.fillStyle = '#fff3df'; ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.fill();
       ctx.save(); ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.clip();
-      hatchIn(ctx, headX + headR * 0.4, headY - headR, headR * 0.65, headR * 2, '#b45309', S, 0.12, 9);
+      hatchIn(ctx, headX - headR * 1.02, headY - headR, headR * 0.65, headR * 2, '#b45309', S, 0.12, 9);
       ctx.restore();
       grainIn(ctx, headX - headR, headY - headR, headR * 2, headR * 2, '#d6b25e', S, 61);
       crayonCircle(ctx, headX, headY, headR, black, 4.5 * S, S, localT, 61);
@@ -1313,13 +1533,34 @@
         [headX - 6 * S + pose.lag * 6 * S, headY - headR - 11 * S],
         [headX + 12 * S + pose.lag * 7 * S, headY - headR + 6 * S]], black, 4.5 * S, S, localT, 62);
       faceActing(ctx, headX, headY, headR, S, black, pose, pointT);
+      softVignette(ctx, W, H, 0.12);
     }
 
     // ---- NEW: Kinetic Type / Data Story (word slams + count-up stats) -----
     function drawKineticScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
       const S = W / 720;
-      ctx.fillStyle = '#0b1026'; ctx.fillRect(0, 0, W, H);
+      const stageBg = ctx.createLinearGradient(0, 0, 0, H);
+      stageBg.addColorStop(0, '#131a3d'); stageBg.addColorStop(0.72, '#0b1026'); stageBg.addColorStop(1, '#070a1a');
+      ctx.fillStyle = stageBg; ctx.fillRect(0, 0, W, H);
       paperGrain(ctx, W, H, S, '#cbd5e1', 0.06, 1300 + shot.index * 43);
+      // Stage: spotlight cone, horizon, perspective floor with sheen so
+      // words/stats stand in a space instead of floating on flat navy.
+      const horizonY = H * 0.8;
+      ctx.fillStyle = 'rgba(250,204,21,0.07)';
+      ctx.beginPath(); ctx.moveTo(W / 2, -20 * S); ctx.lineTo(W * 0.06, horizonY); ctx.lineTo(W * 0.94, horizonY); ctx.closePath(); ctx.fill();
+      const floorG = ctx.createLinearGradient(0, horizonY, 0, H);
+      floorG.addColorStop(0, 'rgba(56,80,160,0.5)'); floorG.addColorStop(1, 'rgba(10,14,34,0.95)');
+      ctx.fillStyle = floorG; ctx.fillRect(0, horizonY, W, H - horizonY);
+      ctx.strokeStyle = 'rgba(148,184,255,0.28)'; ctx.lineWidth = 2.4 * S;
+      for (let i = -4; i <= 4; i++) { ctx.beginPath();
+        ctx.moveTo(W / 2 + i * W * 0.09, horizonY); ctx.lineTo(W / 2 + i * W * 0.3, H); ctx.stroke(); }
+      [0.03, 0.075, 0.14].forEach((q) => { ctx.beginPath();
+        ctx.moveTo(0, horizonY + H * q); ctx.lineTo(W, horizonY + H * q); ctx.stroke(); });
+      ctx.strokeStyle = 'rgba(250,204,21,0.55)'; ctx.lineWidth = 3.4 * S;
+      ctx.beginPath(); ctx.moveTo(0, horizonY); ctx.lineTo(W, horizonY); ctx.stroke();
+      const sheen = ctx.createRadialGradient(W / 2, horizonY + 30 * S, 8, W / 2, horizonY + 30 * S, W * 0.42);
+      sheen.addColorStop(0, 'rgba(190,220,255,0.20)'); sheen.addColorStop(1, 'rgba(190,220,255,0)');
+      ctx.fillStyle = sheen; ctx.fillRect(0, horizonY, W, H - horizonY);
       // Two parallax dot layers drifting at different rates (depth), damped.
       const drift = smoother(seg(p, 0, 0.8));
       [[0.10, 76, 2.2, 10], [0.20, 118, 3.4, -18]].forEach(([alpha, gap, r, amt]) => {
@@ -1377,6 +1618,12 @@
         ctx.restore();
       });
       const belowY = wordsTop + words.length * fontSize * 1.04 + 40 * S;
+      if (p > 0.5) { // faint floor reflection of the final word
+        ctx.save(); ctx.globalAlpha = 0.13 * seg(p, 0.5, 0.8);
+        ctx.translate(W / 2, horizonY + fontSize * 0.62); ctx.scale(1, -0.55);
+        ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center';
+        ctx.fillStyle = '#dbeafe'; ctx.fillText(words[words.length - 1].toUpperCase(), 0, 0); ctx.restore();
+      }
       if (propType === 'bars') {
         const bars = shot.bars || [{ label: 'A', value: 0.4 }, { label: 'B', value: 0.7 }, { label: 'C', value: 1 }];
         bars.slice(0, 4).forEach((bar, i) => {
@@ -1407,6 +1654,8 @@
         ctx.beginPath(); ctx.arc(W / 2, cy, 150 * S, -Math.PI / 2, -Math.PI / 2 + countP * Math.PI * 2); ctx.stroke();
         crayonCircle(ctx, W / 2, cy, 150 * S, 'rgba(74,222,128,0.5)', 6 * S, S, localT, 83, countP * Math.PI * 2);
         contactShadow(ctx, W / 2, cy + 168 * S, 130 * S, 14 * S, 0.35);
+        ctx.fillStyle = 'rgba(74,222,128,0.16)'; // ring reflection streak on the stage floor
+        ctx.beginPath(); ctx.ellipse(W / 2, Math.min(H * 0.9, cy + 196 * S), 120 * S, 13 * S, 0, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = 'rgba(248,250,252,0.5)'; ctx.lineWidth = 3 * S; // tick marks
         for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6;
           ctx.beginPath(); ctx.moveTo(W / 2 + Math.cos(a) * 172 * S, cy + Math.sin(a) * 172 * S);
@@ -1417,6 +1666,7 @@
         ctx.fillStyle = '#facc15'; fitFont(ctx, stat.label || '', 800, 32 * S, 'system-ui, sans-serif', W * 0.78);
         ctx.fillText(stat.label || '', W / 2, cy + 62 * S);
       }
+      softVignette(ctx, W, H, 0.3);
       // Segmented progress ticks
       for (let i = 0; i < 12; i++) {
         ctx.fillStyle = p * 12 > i ? '#facc15' : 'rgba(148,184,255,0.3)';
@@ -1449,6 +1699,12 @@
       grad.addColorStop(0, '#070b14'); grad.addColorStop(1, quiz ? '#123524' : '#1e1b4b');
       ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
       paperGrain(ctx, W, H, S, '#e2e8f0', 0.06, quiz ? 1701 : 1601);
+      // Backdrop arch + side columns (podium environment depth)
+      ctx.strokeStyle = quiz ? 'rgba(74,222,128,0.35)' : 'rgba(56,189,248,0.35)'; ctx.lineWidth = 7 * S;
+      ctx.beginPath(); ctx.arc(W / 2, H * 0.52, W * 0.42, Math.PI, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(W * 0.08, H * 0.52); ctx.lineTo(W * 0.08, H * 0.8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(W * 0.92, H * 0.52); ctx.lineTo(W * 0.92, H * 0.8); ctx.stroke();
+      ctx.fillStyle = 'rgba(148,184,255,0.08)'; ctx.fillRect(0, H * 0.8, W, H * 0.2); // floor sheen band
       // Spotlight cone + podium
       ctx.fillStyle = 'rgba(250,204,21,0.16)';
       ctx.beginPath(); ctx.moveTo(W / 2, H * 0.06); ctx.lineTo(W * 0.14, H * 0.74); ctx.lineTo(W * 0.86, H * 0.74); ctx.closePath(); ctx.fill();
@@ -1458,6 +1714,9 @@
       ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76 + 66 * S, W * 0.36, 54 * S, 0, 0, Math.PI); ctx.fill();
       ctx.strokeStyle = quiz ? '#4ade80' : '#38bdf8'; ctx.lineWidth = 5 * S;
       ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76, W * 0.36, 54 * S, 0, 0, Math.PI * 2); ctx.stroke();
+      castShadow(ctx, W * 0.56, H * 0.76 + 92 * S, 300 * S, 20 * S, 0.35);
+      ctx.fillStyle = quiz ? 'rgba(250,204,21,0.14)' : 'rgba(56,189,248,0.14)'; // podium reflection
+      ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76 + 104 * S, W * 0.3, 26 * S, 0, 0, Math.PI * 2); ctx.fill();
       if (quiz) { // glowing lantern + countdown ring
         const cx = W / 2, cy = H * 0.63; // base rests on the podium (was floating)
         const halo = ctx.createRadialGradient(cx, cy, 8, cx, cy, 240 * S);
@@ -1474,7 +1733,7 @@
         ctx.fillStyle = '#78350f'; ctx.fillRect(cx - 74 * S, cy - 150 * S, 148 * S, 34 * S);
         ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.roundRect(cx - 62 * S, cy - 112 * S, 124 * S, 190 * S, 26 * S); ctx.fill();
         ctx.save(); ctx.beginPath(); ctx.roundRect(cx - 62 * S, cy - 112 * S, 124 * S, 190 * S, 26 * S); ctx.clip();
-        hatchIn(ctx, cx + 22 * S, cy - 112 * S, 42 * S, 190 * S, '#92400e', S, 0.20, 12); // glass core shadow
+        hatchIn(ctx, cx - 62 * S, cy - 112 * S, 42 * S, 190 * S, '#92400e', S, 0.20, 12); // glass core shadow
         ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(cx - 50 * S, cy - 100 * S, 14 * S, 160 * S);
         ctx.restore();
         ctx.strokeStyle = '#78350f'; ctx.lineWidth = 6 * S; // frame bars
@@ -1496,7 +1755,7 @@
         });
         ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(cx - 108 * S, cy - 60 * S, 216 * S, 238 * S, 44 * S); ctx.fill();
         ctx.save(); ctx.beginPath(); ctx.roundRect(cx - 108 * S, cy - 60 * S, 216 * S, 238 * S, 44 * S); ctx.clip();
-        hatchIn(ctx, cx + 38 * S, cy - 60 * S, 72 * S, 238 * S, '#475569', S, 0.16, 14); // torso core shadow
+        hatchIn(ctx, cx - 108 * S, cy - 60 * S, 72 * S, 238 * S, '#475569', S, 0.16, 14); // torso core shadow
         ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(cx - 92 * S, cy - 44 * S, 18 * S, 200 * S);
         ctx.restore();
         ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.roundRect(cx - 66 * S, cy + 6 * S, 132 * S, 74 * S, 24 * S); ctx.fill();
@@ -1520,7 +1779,7 @@
         drawHand(ctx, armR.tx, armR.ty, S * 1.8, '#e2e8f0', 0.9, 0);
         // Head core shadow + rim
         ctx.save(); ctx.beginPath(); ctx.roundRect(cx - 96 * S, cy - 228 * S, 192 * S, 150 * S, 52 * S); ctx.clip();
-        hatchIn(ctx, cx + 34 * S, cy - 228 * S, 64 * S, 150 * S, '#475569', S, 0.14, 13);
+        hatchIn(ctx, cx - 96 * S, cy - 228 * S, 64 * S, 150 * S, '#475569', S, 0.14, 13);
         ctx.strokeStyle = 'rgba(125,211,252,0.8)'; ctx.lineWidth = 6 * S;
         ctx.beginPath(); ctx.arc(cx, cy - 153 * S, 88 * S, -0.7, 0.6); ctx.stroke(); ctx.restore();
         handText(ctx, 'Real .GLB 3D', cx, H * 0.9, 58 * S, '#facc15', W * 0.8);
@@ -1871,8 +2130,11 @@
           camera.updateProjectionMatrix();
         }
         const grad = ctx2d.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, '#070b14'); grad.addColorStop(1, '#1e1b4b');
+        grad.addColorStop(0, '#0a1128'); grad.addColorStop(0.62, '#141e42'); grad.addColorStop(1, '#1e1b4b');
         ctx2d.fillStyle = grad; ctx2d.fillRect(0, 0, W, H);
+        const halo2 = ctx2d.createRadialGradient(W / 2, H * 0.42, 10, W / 2, H * 0.42, W * 0.75);
+        halo2.addColorStop(0, 'rgba(125,211,252,0.16)'); halo2.addColorStop(1, 'rgba(125,211,252,0)');
+        ctx2d.fillStyle = halo2; ctx2d.fillRect(0, 0, W, H);
 
         timeline.forEach((s, i) => { s.group.visible = (i === shot.index); });
         activeMixers.forEach(m => m.mixer.setTime(localT * m.speed));
@@ -1884,9 +2146,10 @@
         // bow + push-in, look target lags the move then settles on subject.
         const cp = smoother(seg(p, 0.04, 0.9));
         const bow = Math.sin(cp * Math.PI);
+        const driftX = Math.sin(localT * 0.55) * 0.07 * seg(p, 0.75, 1); // subtle handheld drift in the hold
         camera.position.set(
-          TK.lerp(from[0], to[0], cp),
-          TK.lerp(from[1], to[1], cp) + bow * 0.35,
+          TK.lerp(from[0], to[0], cp) + driftX,
+          TK.lerp(from[1], to[1], cp) + bow * 0.35 + Math.sin(localT * 0.42 + 1) * 0.035 * seg(p, 0.75, 1),
           TK.lerp(from[2], to[2], cp) - bow * 0.45);
         const lag = Math.sin(cp * Math.PI) * 0.22;
         camera.lookAt(look[0] + lag, look[1] + bow * 0.06, look[2]);
@@ -1902,25 +2165,50 @@
         ctx2d.save(); ctx2d.globalCompositeOperation = 'screen'; ctx2d.globalAlpha = 0.3;
         ctx2d.drawImage(bloomCanvas, 0, 0, W, H); ctx2d.restore();
 
+        softVignette(ctx2d, W, H, 0.26);
         if (shot.quiz) drawQuizHUD(ctx2d, W, H, shot.quiz, p);
       }
 
-      // Edge-Safe Word-by-Word Captions
+      // Captions (TikTok style, default): large bold ALL-CAPS, 2-3 words
+      // at a time, white with the current word highlighted, thick black
+      // outline. Timing follows the current word; RTL text lays out
+      // right-to-left so the highlight moves in reading direction.
       const words = (shot.narration || '').split(/\s+/).filter(Boolean);
       if (words.length) {
         const activeWord = Math.min(words.length - 1, Math.floor(p * words.length));
         const chunkStart = Math.floor(activeWord / 3) * 3;
-        const chunk = words.slice(chunkStart, chunkStart + 3).join(' ').toUpperCase();
-        ctx2d.save();
+        const chunkWords = words.slice(chunkStart, chunkStart + 3).map(w => w.toUpperCase());
+        const rtl = /[\u0590-\u08FF]/.test(chunkWords.join(' '));
         const S2 = W / 720;
-        const lightTag = projectMode === 'stickman2d' || projectMode === 'whiteboard2d' || projectMode === 'rough2d';
-        const capText = chunk.charAt(0) + chunk.slice(1).toLowerCase();
-        ctx2d.translate(W / 2, H * 0.84); ctx2d.rotate(-0.008);
-        ctx2d.fillStyle = lightTag ? 'rgba(255,253,244,0.94)' : 'rgba(7,10,22,0.88)';
-        ctx2d.beginPath(); ctx2d.roundRect(-W * 0.44, -42 * S2, W * 0.88, 84 * S2, 12 * S2); ctx2d.fill();
-        crayonLine(ctx2d, [[-W * 0.44, -42 * S2], [W * 0.44, -40 * S2], [W * 0.44, 42 * S2], [-W * 0.44, 40 * S2], [-W * 0.44, -42 * S2]],
-          lightTag ? '#243044' : '#f59e0b', 3.5 * S2, S2, localT, 91);
-        handText(ctx2d, capText, 0, 2 * S2, 46 * S2, lightTag ? '#243044' : '#fef3c7', W * 0.8);
+        const capEl = document.getElementById('capHighlight');
+        const sizeEl = document.getElementById('capSize');
+        const highlight = (capEl && capEl.value) || '#facc15';
+        let capPx = (Number(sizeEl && sizeEl.value) || 64) * S2;
+        ctx2d.save();
+        ctx2d.textBaseline = 'middle'; ctx2d.lineJoin = 'round';
+        const setCapFont = () => { ctx2d.font = `900 ${capPx}px "Arial Black", system-ui, sans-serif`; };
+        setCapFont();
+        let widths = chunkWords.map(w => ctx2d.measureText(w).width);
+        let gap = capPx * 0.32;
+        let total = widths.reduce((a, b) => a + b, 0) + gap * (chunkWords.length - 1);
+        if (total > W * 0.9) { const k = (W * 0.9) / total; capPx *= k; setCapFont();
+          widths = chunkWords.map(w => ctx2d.measureText(w).width); gap = capPx * 0.32;
+          total = widths.reduce((a, b) => a + b, 0) + gap * (chunkWords.length - 1); }
+        const capY = H * 0.84;
+        let cursor = rtl ? W / 2 + total / 2 : W / 2 - total / 2;
+        chunkWords.forEach((word, i) => {
+          const isCurrent = chunkStart + i === activeWord;
+          const wordCx = rtl ? cursor - widths[i] / 2 : cursor + widths[i] / 2;
+          ctx2d.save(); ctx2d.translate(wordCx, capY);
+          if (isCurrent) ctx2d.scale(1.07, 1.07); // small pop on the spoken word
+          ctx2d.textAlign = 'center';
+          ctx2d.lineWidth = capPx * 0.24; ctx2d.strokeStyle = '#000';
+          ctx2d.strokeText(word, 0, 0);
+          ctx2d.fillStyle = isCurrent ? highlight : '#ffffff';
+          ctx2d.fillText(word, 0, 0);
+          ctx2d.restore();
+          cursor += (rtl ? -1 : 1) * (widths[i] + gap);
+        });
         ctx2d.restore();
       }
 

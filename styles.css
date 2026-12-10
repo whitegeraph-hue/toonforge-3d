@@ -767,3 +767,40 @@ html, body {
 @media (max-width: 420px) {
     .index-template-thumb { flex-basis: 84px; width: 84px; }
 }
+
+/* Phone-first tap targets + simpler UI (360-430px) */
+.btn { min-height: 44px; }
+.btn-sm { min-height: 44px; padding: 10px 14px; font-size: 13.5px; }
+.chip { min-height: 44px; padding: 10px 14px; }
+.nav-links a { display: inline-flex; align-items: center; min-height: 44px; }
+.control { min-height: 52px; }
+.control select, .control input[type="color"] { min-height: 44px; max-width: 100%; }
+.control input[type="checkbox"] { width: 24px; height: 24px; flex-shrink: 0; }
+.timeline-box input[type="range"] { height: 44px; }
+.dropzone { min-height: 76px; }
+img, canvas, svg, video { max-width: 100%; }
+details.advanced { margin: 10px 0; border: 1px solid var(--border); border-radius: 12px; padding: 4px 14px; background: #0c101b; }
+details.advanced > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: 14px; color: var(--muted); }
+details.advanced[open] > summary { color: var(--text); }
+@media (max-width: 680px) {
+  .stage-frame.ratio-9-16 { width: min(74vw, 290px); height: auto; max-height: none; max-width: 290px; aspect-ratio: 9 / 16; }
+  .stage-frame.ratio-1-1 { width: min(86vw, 340px); height: auto; max-height: none; aspect-ratio: 1 / 1; }
+  .control { flex-direction: column; align-items: stretch; gap: 6px; }
+  .control select, .control input[type="color"] { width: 100%; }
+  .control input[type="checkbox"] { align-self: flex-start; }
+  .quick-links .btn { flex: 1 1 140px; }
+  .card-head .btn { flex: 1 1 auto; }
+  .player-controls { flex-wrap: wrap; }
+  .player-controls .btn { flex: 1 1 130px; }
+  .pill { white-space: normal; text-align: center; line-height: 1.35; }
+  .hero h1 { font-size: clamp(24px, 7.5vw, 30px); }
+  .topic-row input { width: 100%; min-height: 48px; }
+  textarea { max-width: 100%; }
+  .index-template-card { gap: 12px; }
+}
+@media (max-width: 430px) {
+  .container { padding: 0 12px; }
+  .card { padding: 14px 12px; }
+  .brand { font-size: 16px; }
+  .nav-inner .btn { padding: 10px 12px; }
+}
