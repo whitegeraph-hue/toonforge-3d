@@ -882,6 +882,11 @@ const TK = {
       g.add(TK.mesh.box(w, h, 0.9, m, [0, h / 2, -d / 2]));
       g.add(TK.mesh.box(0.9, h, d, m, [-w / 2, h / 2, 0]));
       g.add(TK.mesh.box(0.9, h, d, m, [w / 2, h / 2, 0]));
+      // Front wall with a gate gap (was missing entirely: three walls
+      // and four towers read as an open pen, not a fortress).
+      const gateW = Math.min(3.2, w * 0.3), segW = (w - gateW) / 2;
+      g.add(TK.mesh.box(segW, h, 0.9, m, [-(gateW / 2 + segW / 2), h / 2, d / 2]));
+      g.add(TK.mesh.box(segW, h, 0.9, m, [gateW / 2 + segW / 2, h / 2, d / 2]));
       [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]].forEach(([tx, tz]) => {
         g.add(TK.mesh.cyl(1.15, 1.3, h * 1.35, m, [tx, h * 0.67, tz], 16));
       });
@@ -1033,6 +1038,13 @@ const TK = {
     },
     human(color = '#38bdf8', scale = 1, hasShield = false, opts = {}) {
       const g = new THREE.Group();
+      // opts.seed: deterministic per-person variation (hair, beard, idle
+      // phase) so crews/crowds are not clones. opts.detail:'low' drops
+      // face/finger micro-meshes that are invisible at crowd scale
+      // (~45 -> ~26 meshes per person; big phone-performance win).
+      const seed = opts.seed || 0;
+      const lowDetail = opts.detail === 'low';
+      const seedHash = seededHash(Math.round(seed * 37) + 11, 43);
       // Matte cloth/skin (solid() roughness is boosted; 0.55 read as plastic).
       const bodyMat = TK.mat.solid(color, 0.72), skinMat = TK.mat.solid(opts.skin || '#f1c27d', 0.62);
       const trimMat = TK.mat.solid(opts.trim || '#334155', 0.7);
@@ -1048,14 +1060,18 @@ const TK = {
         const hip = new THREE.Group(); hip.position.set(x, 0.65, 0);
         hip.add(TK.mesh.cyl(0.095, 0.068, 0.33, bodyMat, [0, -0.165, 0], 10)); // trouser thigh, tapered
         const knee = new THREE.Group(); knee.position.set(0, -0.33, 0);
-        knee.add(TK.mesh.sphere(0.062, skinMat, [0, 0, 0.012], 10)); // kneecap
+        if (!lowDetail) knee.add(TK.mesh.sphere(0.062, skinMat, [0, 0, 0.012], 10)); // kneecap
         knee.add(TK.mesh.cyl(0.062, 0.046, 0.32, skinMat, [0, -0.16, 0], 10)); // bare shin/calf
-        const calf = TK.mesh.sphere(0.066, skinMat, [0, -0.09, -0.028], 10); calf.scale.set(0.9, 1.35, 0.9);
-        knee.add(calf);
+        if (!lowDetail) {
+          const calf = TK.mesh.sphere(0.066, skinMat, [0, -0.09, -0.028], 10); calf.scale.set(0.9, 1.35, 0.9);
+          knee.add(calf);
+        }
         // Foot: heel + toe box with rounded toe, sole at local y=-0.32.
         knee.add(TK.mesh.box(0.115, 0.055, 0.24, trimMat, [0, -0.293, 0.045]));
-        const toe = TK.mesh.sphere(0.058, trimMat, [0, -0.30, 0.155], 10); toe.scale.set(0.95, 0.55, 1.15);
-        knee.add(toe);
+        if (!lowDetail) {
+          const toe = TK.mesh.sphere(0.058, trimMat, [0, -0.30, 0.155], 10); toe.scale.set(0.95, 0.55, 1.15);
+          knee.add(toe);
+        }
         hip.add(knee);
         body.add(hip);
         return { hip, knee };
@@ -1065,16 +1081,19 @@ const TK = {
         shoulder.add(TK.mesh.sphere(0.092, bodyMat, [0, 0.01, 0], 12)); // deltoid/shoulder cap
         shoulder.add(TK.mesh.cyl(0.068, 0.056, 0.3, bodyMat, [0, -0.15, 0], 10)); // sleeve
         const elbow = new THREE.Group(); elbow.position.set(0, -0.3, 0);
-        elbow.add(TK.mesh.sphere(0.052, skinMat, [0, 0, 0], 10));
+        if (!lowDetail) elbow.add(TK.mesh.sphere(0.052, skinMat, [0, 0, 0], 10));
         elbow.add(TK.mesh.cyl(0.054, 0.044, 0.26, skinMat, [0, -0.13, 0], 10));
         // Gripping hand: palm + curled fingers (torus arc) + thumb, so a
         // rope ending at the hand reads as HELD, not touching a ball.
         const hand = new THREE.Group(); hand.position.set(0, -0.29, 0.01);
         const palm = TK.mesh.sphere(0.06, skinMat, [0, 0, 0], 10); palm.scale.set(0.88, 1.18, 0.62);
-        const fingers = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.017, 8, 14, Math.PI * 1.45), skinMat);
-        fingers.position.set(0, -0.035, 0.038); fingers.rotation.set(0.5, 0, Math.PI * 0.78);
-        const thumb = TK.mesh.sphere(0.026, skinMat, [x < 0 ? 0.045 : -0.045, -0.01, 0.04], 8);
-        hand.add(palm, TK.mesh.shadow(fingers), thumb);
+        hand.add(palm);
+        if (!lowDetail) {
+          const fingers = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.017, 8, 14, Math.PI * 1.45), skinMat);
+          fingers.position.set(0, -0.035, 0.038); fingers.rotation.set(0.5, 0, Math.PI * 0.78);
+          const thumb = TK.mesh.sphere(0.026, skinMat, [x < 0 ? 0.045 : -0.045, -0.01, 0.04], 8);
+          hand.add(TK.mesh.shadow(fingers), thumb);
+        }
         elbow.add(hand);
         shoulder.add(elbow);
         return { shoulder, elbow, hand };
@@ -1096,7 +1115,7 @@ const TK = {
       const belt = TK.mesh.cyl(0.185, 0.195, 0.085, TK.mat.wood('#4a2c11'), [0, 0.10, 0], 14);
       belt.scale.set(1.1, 1, 0.72);
       upper.add(belt);
-      upper.add(TK.mesh.cyl(0.115, 0.15, 0.09, trimMat, [0, 0.60, 0], 12)); // collar
+      if (!lowDetail) upper.add(TK.mesh.cyl(0.115, 0.15, 0.09, trimMat, [0, 0.60, 0], 12)); // collar
       upper.add(TK.mesh.cyl(0.058, 0.068, 0.13, skinMat, [0, 0.66, 0], 10)); // neck
       // Head: smaller than the old 0.38-diameter ball, with jaw/nose/eyes/
       // brows/mouth/ears and a hair CAP (top/back only, face stays visible).
@@ -1104,17 +1123,24 @@ const TK = {
       upper.add(head);
       const jaw = TK.mesh.sphere(0.105, skinMat, [0, 0.745, 0.035], 12); jaw.scale.set(0.92, 0.8, 0.9);
       upper.add(jaw);
-      const nose = TK.mesh.cone(0.028, 0.085, skinMat, [0, 0.83, 0.155], 8); nose.rotation.x = Math.PI / 2.25;
-      upper.add(nose);
-      [-0.056, 0.056].forEach(ex => {
-        upper.add(TK.mesh.sphere(0.019, darkMat, [ex, 0.885, 0.138], 8)); // eye
-        const brow = TK.mesh.box(0.058, 0.013, 0.014, darkMat, [ex, 0.925, 0.14]);
-        brow.rotation.z = ex < 0 ? -0.14 : 0.14; // slight strain frown
-        upper.add(brow);
-        upper.add(TK.mesh.sphere(0.032, skinMat, [ex * 2.55, 0.845, 0], 8)); // ear
-      });
-      upper.add(TK.mesh.box(0.052, 0.012, 0.012, TK.mat.solid('#7c3f36', 0.6), [0, 0.762, 0.128])); // mouth
-      const hairGeo = new THREE.SphereGeometry(0.166, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      if (!lowDetail) {
+        const nose = TK.mesh.cone(0.028, 0.085, skinMat, [0, 0.83, 0.155], 8); nose.rotation.x = Math.PI / 2.25;
+        upper.add(nose);
+        [-0.056, 0.056].forEach(ex => {
+          upper.add(TK.mesh.sphere(0.019, darkMat, [ex, 0.885, 0.138], 8)); // eye
+          const brow = TK.mesh.box(0.058, 0.013, 0.014, darkMat, [ex, 0.925, 0.14]);
+          brow.rotation.z = ex < 0 ? -0.14 : 0.14; // slight strain frown
+          upper.add(brow);
+          upper.add(TK.mesh.sphere(0.032, skinMat, [ex * 2.55, 0.845, 0], 8)); // ear
+        });
+        upper.add(TK.mesh.box(0.052, 0.012, 0.012, TK.mat.solid('#7c3f36', 0.6), [0, 0.762, 0.128])); // mouth
+        if (seedHash > 0.55) { // beard on some, never on all
+          const beard = TK.mesh.sphere(0.105, TK.mat.solid(opts.hair || '#2b2118', 0.85), [0, 0.72, 0.055], 10);
+          beard.scale.set(0.9, 0.95, 0.8);
+          upper.add(beard);
+        }
+      }
+      const hairGeo = new THREE.SphereGeometry(0.166, 18, 12, 0, Math.PI * 2, 0, Math.PI * (0.5 + seedHash * 0.16));
       const hair = new THREE.Mesh(hairGeo, TK.mat.solid(opts.hair || '#2b2118', 0.85));
       hair.position.set(0, 0.862, -0.014); hair.rotation.x = -0.22; hair.scale.set(0.98, 1.05, 1.02);
       upper.add(TK.mesh.shadow(hair));
@@ -1160,7 +1186,7 @@ const TK = {
       };
       // Standing idle: breathing, weight shift, arm micro-sway. Use this
       // for stationary figures instead of walk() (which would skate).
-      const idlePhase = seededHash(Math.round(scale * 131), 5) * 6.28;
+      const idlePhase = seededHash(Math.round(scale * 131) + Math.round(seed * 57), 5) * 6.28;
       g.userData.idle = (t) => {
         const breathe = Math.sin(t * 1.7 + idlePhase);
         body.position.y = breathe * 0.008;
@@ -1176,12 +1202,30 @@ const TK = {
         armL.shoulder.rotation.z = 0.07; armR.shoulder.rotation.z = -0.07;
         body.position.x = 0; body.position.z = 0; upper.rotation.z = 0;
       };
+      // Two-bone IK in the sagittal plane: place the HAND at a target
+      // (targetY, targetZ in unscaled body space) whatever the lean is.
+      // Hand-tuned shoulder/elbow angles put pull hands at y=0.66 while
+      // every showcase rope ended at y~1.0 -- ropes floated above hands.
+      const solveArm = (arm, lean, bodyY, bodyZ, targetY, targetZ, converge) => {
+        const shY = 0.65 + bodyY + 0.53 * Math.cos(lean);
+        const shZ = bodyZ + 0.53 * Math.sin(lean);
+        const dy = targetY - shY, dz = targetZ - shZ;
+        const D = Math.min(0.585, Math.max(0.15, Math.hypot(dy, dz)));
+        const phiT = Math.atan2(dz, -dy); // forward angle from straight down
+        const cosA = TK.clamp((0.09 + D * D - 0.0841) / (0.6 * D), -1, 1);
+        const phi1 = phiT - Math.acos(cosA); // elbow down/back, never up
+        const elY = shY - 0.3 * Math.cos(phi1), elZ = shZ + 0.3 * Math.sin(phi1);
+        const phi2 = Math.atan2(targetZ - elZ, -(targetY - elY));
+        arm.shoulder.rotation.x = -phi1 - lean;
+        arm.shoulder.rotation.z = converge;
+        arm.elbow.rotation.x = -(phi2 - phi1);
+      };
       // HAULING pose (backward compatible addition): lean INTO the load,
       // both hands gripping a rope at chest height in front, staggered
       // braced feet; blends to planted-foot gait while `stepping` > 0.
       // strain 0..1 (from TK.motion.haulCycle), phase = gait phase (rad).
       // Facing is local +Z (direction of travel); rope comes over the
-      // shoulder to the hands. Hand grip point ~= local [+-0.10, 1.02, 0.52].
+      // shoulder to the hands. Hand grip point ~= local [+-0.20, 0.95, 0.62].
       g.userData.pull = (strain = 0.7, stepping = 0, phase = 0) => {
         const st = TK.clamp(strain), step = TK.clamp(stepping);
         const gt = MotionCore.gait(phase);
@@ -1193,14 +1237,13 @@ const TK = {
         body.position.x = 0.015 * Math.sin(phase) * step;
         body.position.z = -0.055 * st; // hips hang back against the rope
         body.rotation.z = gt.sway * step;
-        // Arms converge on the rope; hands draw toward the chest as strain
-        // peaks (the visible heave), reach forward again as it eases.
-        const reach = -1.18 + 0.22 * st;
-        armL.shoulder.rotation.x = reach + gt.armL * 0.18 * step;
-        armR.shoulder.rotation.x = reach + gt.armR * 0.18 * step;
-        armL.shoulder.rotation.z = 0.30; armR.shoulder.rotation.z = -0.30;
-        armL.elbow.rotation.x = -0.28 - 0.42 * st;
-        armR.elbow.rotation.x = -0.28 - 0.42 * st;
+        // Hands grip the rope ahead of the chest (y~0.95, z~0.62
+        // unscaled; showcase rope endpoints match this point). Further
+        // from the shoulder than a chest-hug grip, so elbows bend ~50deg
+        // like real hauling instead of folding double.
+        const handY = 0.92 + 0.05 * st, handZ = 0.66 - 0.05 * st;
+        solveArm(armL, lean, body.position.y, body.position.z, handY, handZ + gt.armL * 0.05 * step, 0.35);
+        solveArm(armR, lean, body.position.y, body.position.z, handY, handZ + gt.armR * 0.05 * step, -0.35);
         // Braced stagger (front foot planted, back leg driving) <-> gait.
         legL.hip.rotation.x = TK.lerp(-0.40, gt.legL.hip, step);
         legL.knee.rotation.x = TK.lerp(0.34, gt.legL.knee, step);
@@ -1217,11 +1260,11 @@ const TK = {
         upper.rotation.y = 0; upper.rotation.z = 0;
         body.position.set(0, -0.03 * st + gt.bob * step, 0.04 * st);
         body.rotation.z = gt.sway * step;
-        armL.shoulder.rotation.x = -1.32 + gt.armL * 0.15 * step;
-        armR.shoulder.rotation.x = -1.32 + gt.armR * 0.15 * step;
-        armL.shoulder.rotation.z = 0.14; armR.shoulder.rotation.z = -0.14;
-        armL.elbow.rotation.x = -0.12 - 0.10 * st;
-        armR.elbow.rotation.x = -0.12 - 0.10 * st;
+        // Palms stay planted on the load face (y~0.92, z~0.72, arms
+        // extended) at every strain: the body leans through fixed hands
+        // instead of hands sinking to y=0.70 and spearing the block.
+        solveArm(armL, upper.rotation.x, body.position.y, body.position.z, 0.92, 0.72 + gt.armL * 0.04 * step, 0.18);
+        solveArm(armR, upper.rotation.x, body.position.y, body.position.z, 0.92, 0.72 + gt.armR * 0.04 * step, -0.18);
         legL.hip.rotation.x = TK.lerp(-0.34, gt.legL.hip, step);
         legL.knee.rotation.x = TK.lerp(0.30, gt.legL.knee, step);
         legR.hip.rotation.x = TK.lerp(0.48, gt.legR.hip, step);
@@ -1234,10 +1277,12 @@ const TK = {
         upper.rotation.x = 0.14 * a; upper.rotation.y = 0; upper.rotation.z = 0.03 * Math.sin(t * 2.1) * a;
         body.position.set(0, -0.02 * a, 0.03 * a);
         body.rotation.z = 0.02 * Math.sin(t * 1.7) * a;
-        armL.shoulder.rotation.x = TK.lerp(-0.2, -2.45, a);
-        armR.shoulder.rotation.x = TK.lerp(-0.2, -2.30, a);
-        armL.shoulder.rotation.z = 0.22 * a; armR.shoulder.rotation.z = -0.22 * a;
-        armL.elbow.rotation.x = -0.38 * a; armR.elbow.rotation.x = -0.52 * a;
+        // Hands ON the rope line (z~0.16 in front of the chest, staggered
+        // heights), not 0.44 in front of it gripping air.
+        solveArm(armL, upper.rotation.x, body.position.y, body.position.z,
+          TK.lerp(0.78, 1.42, a), TK.lerp(0.38, 0.16, a), 0.12 * a);
+        solveArm(armR, upper.rotation.x, body.position.y, body.position.z,
+          TK.lerp(0.78, 1.34, a), TK.lerp(0.38, 0.16, a), -0.12 * a);
         legL.hip.rotation.x = -0.55 * a; legL.knee.rotation.x = 0.85 * a;
         legR.hip.rotation.x = 0.18 * a; legR.knee.rotation.x = 0.45 * a;
       };
@@ -1402,7 +1447,7 @@ const TK = {
           b._hidden = q <= 0; b._done = q > 1.35;
           // Gravity fall (accelerating), then a squash settle on contact.
           // y is clamped at the slot: a block can never sink into the stack.
-          const y = b.py + MotionCore.dropOffset(q, 0.62); // placed from just above the slot, not dropped from the sky
+          const y = b.py + MotionCore.dropOffset(q, 0.38); // lowered into the slot, not dropped from the sky
           const pulse = MotionCore.impactPulse(q);
           const squashY = 1 - pulse * 0.055;
           // Centre shifts with squash so the block's bottom stays planted
@@ -1415,7 +1460,7 @@ const TK = {
           else {
             // Grow in over the first slice instead of popping into existence; lateral squash
             // stays inside the 4% mortar gap so neighbours never overlap.
-            const grow = Math.min(1, q / 0.18);
+            const grow = Math.min(1, q / 0.10);
             dummy.scale.set((1 + pulse * 0.03) * grow, squashY * grow, (1 + pulse * 0.03) * grow);
           }
           dummy.updateMatrix();
@@ -1427,7 +1472,7 @@ const TK = {
         capstone.visible = capQ > 0;
         const capPulse = MotionCore.impactPulse(capQ);
         const capSquashY = 1 - capPulse * 0.08;
-        capstone.position.y = Math.max(capY, capY + MotionCore.dropOffset(capQ, 0.85)) + (capSquashY - 1) * 0.375;
+        capstone.position.y = Math.max(capY, capY + MotionCore.dropOffset(capQ, 0.5)) + (capSquashY - 1) * 0.375;
         capstone.scale.set(1 + capPulse * 0.05, capSquashY, 1 + capPulse * 0.05);
         // Dust only on contact: capstone landing (capQ=1 at p=0.90) and a
         // low base puff as the stack completes. Age in approx. seconds.
@@ -1463,6 +1508,13 @@ const TK = {
       });
       g.userData.wheels = wheels;
       g.userData.wheelRadius = 0.66;
+      // Iron tow eyelets on the platform front: hauling ropes attach to
+      // hardware, not to a bare plank face.
+      [-0.75, 0.75].forEach(ez => {
+        const eye = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 8, 16), TK.mat.metal('#475569', 0.35));
+        eye.position.set(2.32, 0.72, ez); eye.rotation.y = Math.PI / 2;
+        body.add(TK.mesh.shadow(eye));
+      });
       [[-1.25, -0.82], [1.25, -0.82], [-1.25, 0.82], [1.25, 0.82]].forEach(([lx, lz]) => {
         body.add(TK.mesh.box(0.52, 2.2, 0.52, woodDark, [lx, 1.72, lz]));
       });
@@ -1513,7 +1565,7 @@ const TK = {
       if (opts.xray) {
         body.add(TK.mesh.box(3.6, 0.14, 2.0, woodDark, [0, 2.42, 0]));
         for (let i = 0; i < 10; i++) {
-          const s = TK.mesh.human('#dc2626', 0.6, true);
+          const s = TK.mesh.human('#dc2626', 0.6, true, { seed: i + 3, detail: 'low' });
           s.position.set(-1.3 + Math.floor(i / 2) * 0.65, 2.48, i % 2 === 0 ? -0.42 : 0.42);
           body.add(s);
           soldiers.push(s);
@@ -1587,6 +1639,9 @@ const TK = {
       frame.add(sling);
       const landDust = TK.fx.dustBurst([0, 0.1, 0], 1.6, '#c9b48c');
       frame.add(landDust);
+      // Sling trough rails on the ground where the cocked stone rests
+      // (it used to float at y=1.37 held by nothing but a short rope).
+      [-0.35, 0.35].forEach(z => frame.add(TK.mesh.box(1.3, 0.12, 0.12, timber, [-3.13, 0.06, z])));
       const RELEASE_ANGLE = 0.65;
       const armPoint = (angle) => {
         const th = -angle, lx = -4.8, ly = -0.4;
@@ -1596,7 +1651,7 @@ const TK = {
       // Tangent to the arm's arc at release, scaled to a throwing speed.
       const rel = [releasePos[0], releasePos[1] - 4.1];
       const relLen = Math.hypot(rel[0], rel[1]) || 1;
-      const releaseVel = [(rel[1] / relLen) * 5.7, (-rel[0] / relLen) * 5.7, 0];
+      const releaseVel = [(rel[1] / relLen) * 7.4, (-rel[0] / relLen) * 7.4, 0]; // lands x~3.6, clear of the frame's own base
       const _probe = MotionCore.ballistic(releasePos, releaseVel, 10, { radius: 0.44, bounce: 0.15 });
       const landImpact = MotionCore.ballistic(releasePos, releaseVel, _probe.impactTime || 0, { radius: 0.44, bounce: 0.15 });
       g.userData.projectile = projectile;
@@ -1606,7 +1661,7 @@ const TK = {
         // decelerate exactly when the stone should be fastest), then a
         // follow-through overshoot that settles.
         const swing = MotionCore.launchEase(q);
-        const angle = TK.lerp(-0.52, 0.95, swing);
+        const angle = TK.lerp(-0.78, 0.95, swing); // cocked: stone centre y~0.45, resting in the trough
         armPivot.rotation.z = -angle;
         // Counterweight bucket hangs from its pivot and lags the arm a little.
         const swingVel = MotionCore.launchEase(q + 0.01) - swing;
@@ -1630,8 +1685,8 @@ const TK = {
           sling.visible = false;
           // Seconds since release, approximated from shot progress so the
           // flight stays a pure function of p (scrub/export safe).
-          const qRel = 0.18 + 0.64 * Math.pow((RELEASE_ANGLE + 0.52) / 1.47, 1 / 2.4);
-          const dt = Math.max(0, (q - qRel) * 0.45 * 5.2);
+          const qRel = 0.18 + 0.64 * Math.pow((RELEASE_ANGLE + 0.78) / 1.73, 1 / 2.4);
+          const dt = Math.max(0, (q - qRel) * 0.45 * 6.0);
           const flight = MotionCore.ballistic(releasePos, releaseVel, dt, { radius: 0.44, bounce: 0.15 });
           projectile.position.set(flight.pos[0], flight.pos[1], flight.pos[2]);
           projectile.rotation.z = MotionCore.rollRotation(flight.pos[0] - releasePos[0], 0.44);
@@ -1653,18 +1708,24 @@ const TK = {
       g.add(pivot);
       const stone = TK.mat.stone(opts.color || '#d97706');
       pivot.add(TK.mesh.cyl(0.28, 0.52, 5.2, stone, [0, 2.6, 0], 4).rotateY(Math.PI / 4));
-      pivot.add(TK.mesh.cone(0.4, 0.65, TK.mat.gold('#facc15'), [0, 5.5, 0], 4).rotateY(Math.PI / 4));
+      pivot.add(TK.mesh.cone(0.31, 0.65, TK.mat.gold('#facc15'), [0, 5.5, 0], 4).rotateY(Math.PI / 4)); // base matches shaft top width
+      // Rope collar at the attach height: ropes wrap hardware, they do
+      // not emerge from inside the stone.
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.045, 8, 20), TK.mat.rope());
+      collar.position.y = 4.3; collar.rotation.x = Math.PI / 2;
+      pivot.add(TK.mesh.shadow(collar));
       g.add(TK.mesh.box(1.6, 0.5, 1.6, TK.mat.stone('#94a3b8'), [0, 0.25, 0]));
       // Hauling crew: the obelisk rises ONLY because these workers pull.
       // Ropes run shaft -> each crew pair's hands (dynamic, sag under low
       // tension); crew steps back first, load follows (haulCycle).
-      const ropeA = TK.mesh.dynamicRope(12, 0.035);
-      const ropeB = TK.mesh.dynamicRope(12, 0.035);
+      // One rope per crew member (was 2 ropes for 4 workers: half the
+      // crew pulled on air).
+      const ropes = [0, 1, 2, 3].map(() => TK.mesh.dynamicRope(12, 0.035));
       const raiseDust = TK.fx.dustBurst([0, 0.12, 0], 1.8, '#d9c49a');
-      g.add(ropeA, ropeB, raiseDust);
+      g.add(...ropes, raiseDust);
       const crew = [];
       [[3.15, 1.55], [3.95, 1.85], [3.15, -1.55], [3.95, -1.85]].forEach(([cx, cz]) => {
-        const w = TK.mesh.human('#f59e0b', 0.62);
+        const w = TK.mesh.human('#f59e0b', 0.62, false, { seed: crew.length + 5 });
         w.position.set(cx, 0, cz);
         w.rotation.y = Math.PI / 2; // facing +x, away from the shaft, leaning into the rope
         g.add(w);
@@ -1680,17 +1741,22 @@ const TK = {
         const rot = TK.lerp(1.25, 0, MotionCore.settle(haul.load, 0.55));
         pivot.rotation.z = rot;
         const sn = Math.sin(Math.abs(rot));
-        pivot.position.y = 0.46 * sn + 0.5 * (1 - sn);
-        const ax = -Math.sin(rot) * 4.3, ay = pivot.position.y + Math.cos(rot) * 4.3;
+        pivot.position.y = 0.40 * sn + 0.5 * (1 - sn);
+        // Lying, the base end rests at the pedestal edge; vertical, it
+        // centres on the pedestal. (Fixed x=0 buried the shaft in it.)
+        pivot.position.x = -0.55 * sn;
+        const ax = pivot.position.x - Math.sin(rot) * 4.3, ay = pivot.position.y + Math.cos(rot) * 4.3;
         const back = haul.crew * 0.55; // crew steps back as they haul
         const phase = (back / TK.motion.strideSpeed(0.62, 7)) * 7;
         crew.forEach((c, i) => {
           c.w.position.x = c.cx + back;
           c.w.userData.pull(haul.strain, haul.stepping, phase + i * 0.4);
         });
-        // Rope to the nearer pair's grip point (hand ~= +0.34x, 0.66y at scale .62)
-        ropeA.userData.update([ax, ay, 0], [crew[1].w.position.x + 0.34, 0.66, crew[1].cz], { tension: 0.25 + 0.75 * haul.strain });
-        ropeB.userData.update([ax, ay, 0], [crew[3].w.position.x + 0.34, 0.66, crew[3].cz], { tension: 0.25 + 0.75 * haul.strain });
+        // Ropes collar -> each worker's grip point (hand ~= +0.38x, 0.59y at scale .62)
+        crew.forEach((c, i) => {
+          ropes[i].userData.update([ax, ay, Math.sign(c.cz) * 0.18],
+            [c.w.position.x + 0.38, 0.59, c.cz], { tension: 0.25 + 0.75 * haul.strain });
+        });
         raiseDust.userData.update((p - 0.93) * 6); // dust as it seats home
       };
       g.userData.animateRaise(0);
@@ -1704,14 +1770,14 @@ const TK = {
       // position/rotation set by scene code on the returned group.
       const hull = new THREE.Group();
       g.add(hull);
-      hull.add(TK.mesh.boatHull(len, 2.2, 1.2, wood, [0, 0.3, 0]));
+      hull.add(TK.mesh.boatHull(len, 2.2, 1.2, wood, [0, 0.02, 0])); // keel below waterline: was floating with bottom at y~0
       // Keel plank + gunwale rails so the hull edge reads against water.
       hull.add(TK.mesh.box(len * 0.66, 0.12, 0.22, TK.mat.wood('#4a2c11'), [0, 0.16, 0]));
       [-0.72, 0.72].forEach(z => {
         hull.add(TK.mesh.box(len * 0.62, 0.1, 0.14, TK.mat.wood('#4a2c11'), [0, 1.58, z]));
       });
-      [-0.58, 0.58].forEach(z => hull.add(TK.mesh.box(len * 0.62, 0.1, 0.42, TK.mat.wood('#8b5a2b'), [0, 1.62, z]))); // side decks, open centre for rowers
-      [-1.5, 0, 1.5].forEach(x => hull.add(TK.mesh.box(0.34, 0.09, 1.35, TK.mat.wood('#8b5a2b'), [x, 1.08, 0]))); // rowing benches
+      [-0.62, 0.62].forEach(z => hull.add(TK.mesh.box(len * 0.62, 0.1, 0.24, TK.mat.wood('#8b5a2b'), [0, 1.62, z]))); // narrow side decks, clear of rower heads
+      [-1.14, 0.36, 1.86].forEach(x => hull.add(TK.mesh.box(0.34, 0.09, 1.35, TK.mat.wood('#8b5a2b'), [x, 1.08, 0]))); // benches under rower hips
       hull.add(TK.mesh.cyl(0.11, 0.14, 4.8, wood, [0, 2.7, 0], 12));
       // Billowing striped sail: segmented plane, vertices displaced by a
       // belly curve + travelling ripple in animateRow (deterministic in t).
@@ -1752,9 +1818,15 @@ const TK = {
           shield.rotation.x = Math.PI / 2;
           hull.add(shield);
           hull.add(TK.mesh.sphere(0.09, TK.mat.metal('#475569'), [i * 0.75, 1.28, side + Math.sign(side) * 0.05], 10));
+        });
+      }
+      // Oars ONLY where a rower grips one (was 14 oars, 6 rowers: eight
+      // oars rowed themselves). Three per side, matched to the benches.
+      [-1.5, 0, 1.5].forEach(ox => {
+        [-0.82, 0.82].forEach(side => {
           // Oar pivots at the gunwale (geometry offset), blade outboard.
           const pivot = new THREE.Group();
-          pivot.position.set(i * 0.75, 1.18, side);
+          pivot.position.set(ox, 1.18, side);
           const oar = TK.mesh.cyl(0.03, 0.04, 2.2, wood, [0, -1.1, 0], 8);
           pivot.add(oar);
           const blade = TK.mesh.box(0.05, 0.62, 0.2, wood, [0, -2.32, 0]);
@@ -1767,17 +1839,20 @@ const TK = {
           hull.add(pivot);
           oars.push({ pivot, side });
         });
-      }
+      });
       // Rowers on the benches, facing the stern (-x), hands to the oar
       // handles: the visible cause of the rowing/surge. Legs are inside
       // the hull; torsos/heads/arms work above the gunwale.
       const rowers = [];
-      [-1.5, 0, 1.5].forEach(x => [-0.36, 0.36].forEach(z => {
-        const r = TK.mesh.human('#b45309', 0.58);
-        r.position.set(x, 0.78, z);
+      // Rower x is oar-pivot x + 0.36 so the pull-pose hands (0.36 ahead
+      // of the hips at this scale, facing the stern) land on the handle;
+      // z=+-0.44 puts hands on the handle line, not inboard of it.
+      [-1.5, 0, 1.5].forEach(x => [-0.44, 0.44].forEach(z => {
+        const r = TK.mesh.human('#b45309', 0.58, false, { seed: rowers.length + 2 });
+        r.position.set(x + 0.36, 0.78, z);
         r.rotation.y = -Math.PI / 2; // face stern
         hull.add(r);
-        rowers.push(r);
+        rowers.push({ r, baseX: x + 0.36 });
       }));
       // Foam collar at the waterline + wake streak astern: sells buoyancy
       // and forward motion even when the hull itself barely translates.
@@ -1831,7 +1906,12 @@ const TK = {
           o.pivot.rotation.x = -Math.sign(o.side) * (0.95 + lift);
         });
         // Foam pulses with each drive; wake stretches behind the stern.
-        rowers.forEach((r, i) => r.userData.pull(0.25 + 0.75 * drive, 0, t * 3.4 + i * 0.15));
+        rowers.forEach((rw, i) => {
+          // Body rocks fore-aft with the stroke so hands stay on the
+          // swinging oar handles instead of gripping a fixed point.
+          rw.r.position.x = rw.baseX - (drive - 0.5) * 0.30;
+          rw.r.userData.pull(0.25 + 0.75 * drive, 0, t * 3.4 + i * 0.15);
+        });
         foam.material.opacity = 0.30 + drive * 0.20;
         foam.position.y = 0.07 + hull.position.y * 0.35; // partly follows heave
         wake.material.opacity = 0.16 + drive * 0.22;
@@ -1855,14 +1935,20 @@ const TK = {
         for (let c = 0; c < cols; c++) {
           const x0 = opts.x ?? 1.5, y0 = r * bh + bh / 2, z0 = (c - (cols - 1) / 2) * bw;
           const dist = Math.hypot(y0 - 2.3, z0);
-          const m = TK.mesh.box(bd, bh * 0.95, bw * 0.95, mats[Math.floor(seededHash(r * 31 + c * 7, 13) * 4) % 4], [x0, y0, z0]);
+          // Hand-laid jitter: a mathematically perfect grid reads as CG.
+          const jx = (seededHash(r * 41 + c, 17) - 0.5) * 0.03;
+          const jr = (seededHash(r * 43 + c, 19) - 0.5) * 0.02;
+          const m = TK.mesh.box(bd, bh * 0.95, bw * 0.95, mats[Math.floor(seededHash(r * 31 + c * 7, 13) * 4) % 4], [x0 + jx, y0, z0]);
+          m.rotation.z = jr;
           g.add(m);
           const hit = dist < 2.25, force = Math.max(0, (2.4 - dist) * 4.2);
           bricks.push({
-            mesh: m, x0, y0, z0, hit,
-            vx: hit ? (2.5 + force * 1.4 + ((r * 7 + c * 13) % 5) * 0.4) : 0,
-            vy: hit ? (1.8 + (y0 - 1.5) * 1.6) : 0,
-            vz: hit ? (z0 * 1.9) : 0,
+            mesh: m, x0: x0 + jx, y0, z0, r0: jr, hit,
+            // Breach debris, not an explosion: old vx reached ~18 u/s
+            // and bricks left the frame entirely.
+            vx: hit ? (1.1 + force * 0.38 + seededHash(r * 7 + c * 13, 23) * 0.5) : 0,
+            vy: hit ? (0.5 + (y0 - 1.5) * 0.65) : 0,
+            vz: hit ? (z0 * 0.85) : 0,
             rx: (r % 3 - 1) * 4, rz: (c % 3 - 1) * 5
           });
         }
@@ -1871,7 +1957,7 @@ const TK = {
       // rest on the ground instead of spinning and sliding forever.
       bricks.forEach(b => {
         b.tLand = b.hit
-          ? (b.vy + Math.sqrt(b.vy * b.vy + 4 * 6.8 * Math.max(0, b.y0 - bh / 2))) / (2 * 6.8)
+          ? (b.vy + Math.sqrt(b.vy * b.vy + 19.6 * Math.max(0, b.y0 - bh / 2))) / 9.8 // g=9.8, same as the boulder
           : 0;
         // Exact AABB half-height at the frozen landing rotation, so rubble
         // corners rest ON the ground instead of sinking through it.
@@ -1884,9 +1970,17 @@ const TK = {
       });
       bricks.forEach(b => {
         if (b.hit) return;
-        const below = bricks.find(o => o.hit && Math.abs(o.z0 - b.z0) < 0.01 && o.y0 < b.y0 - 0.01);
-        if (below) b.drop = bh * 0.92;
+        // Drop by the number of CONSECUTIVE blasted courses directly
+        // below (was always one course: bricks floated over deep holes).
+        let missing = 0;
+        for (let y = b.y0 - bh; y > 0; y -= bh) {
+          const under = bricks.find(o => Math.abs(o.z0 - b.z0) < 0.01 && Math.abs(o.y0 - y) < 0.01);
+          if (under && under.hit) missing++; else break;
+        }
+        b.drop = missing * bh * 0.92;
       });
+      // Foundation strip the wall stands on (bottom course sat on grass).
+      g.add(TK.mesh.box(bd + 0.5, 0.22, cols * bw + 0.4, TK.mat.stone('#8d8577'), [opts.x ?? 1.5, -0.08, 0]));
       const impactDust = TK.fx.dustBurst([(opts.x ?? 1.5) + 0.5, 1.1, 0], 2.6, '#c8bfae');
       g.add(impactDust);
       let _lastImpactKey = null;
@@ -1896,7 +1990,7 @@ const TK = {
         _lastImpactKey = key;
         impactDust.userData.update(p < impactAt ? -1 : (p - impactAt) * 2.8);
         if (p < impactAt) {
-          bricks.forEach(b => { b.mesh.position.set(b.x0, b.y0, b.z0); b.mesh.rotation.set(0, 0, 0); });
+          bricks.forEach(b => { b.mesh.position.set(b.x0, b.y0, b.z0); b.mesh.rotation.set(0, 0, b.r0); });
         } else {
           const dt = (p - impactAt) * 2.8;
           bricks.forEach(b => {
@@ -1918,7 +2012,7 @@ const TK = {
             const bounceY = tau > 0 ? 0.05 * Math.exp(-5 * tau) * Math.abs(Math.sin(tau * 14)) : 0;
             b.mesh.position.set(
               b.x0 + b.vx * (tFly + slide * 0.55),
-              Math.max(b.restY, b.y0 + b.vy * tFly - 6.8 * tFly * tFly) + bounceY,
+              Math.max(b.restY, b.y0 + b.vy * tFly - 4.9 * tFly * tFly) + bounceY,
               b.z0 + b.vz * (tFly + slide * 0.55)
             );
             b.mesh.rotation.set(b.rx * tFly, b.rz * tFly * 0.5, b.rz * tFly);
@@ -1930,14 +2024,18 @@ const TK = {
 
     rocket(opts = {}) {
       const g = new THREE.Group();
+      // Vehicle subgroup rises; pad/legs stay in g on the ground. (The
+      // whole group used to lift, launch pad and all.)
+      const vehicle = new THREE.Group();
+      g.add(vehicle);
       const bodyMat = TK.mat.metal(opts.color || '#f8fafc', 0.25), accentMat = TK.mat.solid('#ef4444', 0.35);
-      g.add(TK.mesh.cyl(0.68, 0.78, 3.8, bodyMat, [0, 2.2, 0], 24));
-      g.add(TK.mesh.cone(0.68, 1.4, accentMat, [0, 4.8, 0], 24));
+      vehicle.add(TK.mesh.cyl(0.68, 0.78, 3.8, bodyMat, [0, 2.2, 0], 24));
+      vehicle.add(TK.mesh.cone(0.68, 1.4, accentMat, [0, 4.8, 0], 24));
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2;
         const fin = TK.mesh.box(0.12, 1.1, 0.85, accentMat, [Math.sin(a) * 0.85, 0.85, Math.cos(a) * 0.85]);
         fin.rotation.y = a;
-        g.add(fin);
+        vehicle.add(fin);
       }
       g.add(TK.mesh.cyl(1.7, 1.9, 0.18, TK.mat.solid('#334155', 0.7), [0, 0.09, 0], 24)); // launch pad
       for (let i = 0; i < 4; i++) {
@@ -1948,8 +2046,8 @@ const TK = {
       }
       const flame = TK.mesh.cone(0.55, 1.8, TK.mat.glow('#f97316', 1.6), [0, -0.4, 0], 16);
       flame.rotation.x = Math.PI;
-      g.add(flame);
-      const rocketShadow = TK.motion.groundShadow(g, { radius: 1.15, opacity: 0.5 });
+      vehicle.add(flame);
+      const rocketShadow = TK.motion.groundShadow(vehicle, { radius: 1.15, opacity: 0.5 });
       const padSmoke = TK.fx.smoke([1.1, 0.25, 0.4], 1.15, '#cbd5e1');
       const padDust = TK.fx.dustBurst([0, 0.15, 0], 2.4, '#b8a88e');
       // Smoke/dust belong to the PAD, not the rocket: parented to g they
@@ -1958,10 +2056,10 @@ const TK = {
       let padFxAttached = false;
       g.userData.animateLaunch = (localT, p) => {
         // Ignition hold: shudder on the pad, then accelerating ascent.
-        // (Position is on the returned group, as before, for compatibility.)
+        // Only the vehicle moves; scene position on g is preserved.
         const lift = MotionCore.clamp((p - 0.07) / 0.93);
         const shudder = p < 0.1 ? Math.sin(localT * 55) * 0.012 * (p / 0.1) : 0;
-        g.position.y = Math.max(0, Math.pow(lift, 2.1) * 6.5 + shudder);
+        vehicle.position.y = Math.max(0, Math.pow(lift, 2.1) * 6.5 + shudder);
         flame.scale.y = (p < 0.04 ? 0.25 : 0.85) + Math.sin(localT * 35) * 0.25;
         flame.scale.x = flame.scale.z = 1 + Math.sin(localT * 27) * 0.12;
         // Anchor flame top at the nozzle (y=0.3) as it flickers in length.
@@ -1973,8 +2071,7 @@ const TK = {
           if (padSmoke.visible) padSmoke.userData.update(localT);
           padDust.userData.update(p > 0.02 ? Math.min(1.3, p * 2.2) : -1);
         }
-        if (rocketShadow.parent === g.parent && g.parent) rocketShadow.userData.update(0);
-        else if (g.parent && !rocketShadow.parent) { g.parent.add(rocketShadow); rocketShadow.userData.update(0); }
+        rocketShadow.userData.update(0); // shadow lives in g, tracks vehicle height
       };
       return g;
     }
@@ -1987,6 +2084,12 @@ const TK = {
       const outer = TK.mesh.cone(0.45 * scale, 1.2 * scale, TK.mat.glow('#f97316', 1.4), [0, 0.6 * scale, 0], 12);
       const inner = TK.mesh.cone(0.25 * scale, 0.8 * scale, TK.mat.glow('#fde047', 1.8), [0, 0.45 * scale, 0], 12);
       g.add(outer, inner);
+      // Crossed logs: a flame cone on bare ground has no fuel/cause.
+      [0.5, 2.1, 3.8].forEach(a => {
+        const log = TK.mesh.cyl(0.07 * scale, 0.085 * scale, 0.95 * scale, TK.mat.wood('#4a2c11'), [0, 0.07 * scale, 0], 8);
+        log.rotation.set(Math.PI / 2, 0, a);
+        g.add(log);
+      });
       g.position.copy(TK.v3(pos));
       g.userData.update = (t) => {
         outer.scale.y = 1 + Math.sin(t * 18) * 0.16;
@@ -2003,7 +2106,10 @@ const TK = {
     smoke(pos = [0, 0, 0], scale = 1, color = '#94a3b8') {
       const g = new THREE.Group(), puffs = [];
       for (let i = 0; i < 6; i++) {
-        const p = new THREE.Mesh(new THREE.SphereGeometry(0.32 * scale, 14, 14), TK.mat.glass(color, 0.35));
+        // Matte transparent standard material: glass() made smoke read
+        // as shiny soap bubbles under the sun.
+        const p = new THREE.Mesh(new THREE.SphereGeometry(0.32 * scale, 14, 14),
+          new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.35, roughness: 1, metalness: 0, depthWrite: false }));
         g.add(p);
         puffs.push({ mesh: p, offset: i / 6 });
       }
@@ -2032,7 +2138,8 @@ const TK = {
     waterRipples(pos = [0, 0.1, 0], maxR = 3.5, color = '#38bdf8') {
       const g = new THREE.Group(), rings = [];
       for (let i = 0; i < 4; i++) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 32), TK.mat.glass(color, 0.45));
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 32),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }));
         ring.material = ring.material.clone();
         ring.rotation.x = -Math.PI / 2;
         g.add(ring);
@@ -2103,14 +2210,20 @@ const TK = {
       const radiusZ = opts.radiusZ || radius;
       const cx = (opts.center && opts.center[0]) || 0, cz = (opts.center && opts.center[2]) || 0;
       const skins = ['#f1c27d', '#c68642', '#8d5524', '#ffdbac', '#e0ac69'];
+      // Muted palette around the lead colour: alternating lead/white made
+      // every crowd a row of identical uniforms.
+      const palette = [color, '#e7dcc8', '#b8a88e', color, '#8a7a5f', '#cbd5e1'];
       for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2;
-        const h = TK.mesh.human(i % 2 === 0 ? color : '#e2e8f0', scale, hasShield,
-          { skin: skins[i % skins.length], hair: i % 3 === 0 ? '#111827' : '#2b2118' });
-        h.position.set(cx + Math.cos(a) * radius, 0, cz + Math.sin(a) * radiusZ);
-        h.rotation.y = Math.atan2(-Math.sin(a) * radius, Math.cos(a) * radiusZ);
+        const a = (i / count) * Math.PI * 2 + (seededHash(i, 61) - 0.5) * 0.10;
+        const scaleI = scale * (0.92 + seededHash(i, 67) * 0.16);
+        const radiusI = radius + (seededHash(i, 71) - 0.5) * 0.36;
+        const radiusZI = radiusZ + (seededHash(i, 73) - 0.5) * 0.36;
+        const h = TK.mesh.human(palette[i % palette.length], scaleI, hasShield,
+          { skin: skins[i % skins.length], hair: i % 3 === 0 ? '#111827' : '#2b2118', seed: i + 1, detail: 'low' });
+        h.position.set(cx + Math.cos(a) * radiusI, 0, cz + Math.sin(a) * radiusZI);
+        h.rotation.y = Math.atan2(-Math.sin(a) * radiusI, Math.cos(a) * radiusZI);
         g.add(h);
-        people.push(h);
+        people.push({ h, scaleI, radiusI, radiusZI, angle0: a });
       }
       // Walk AROUND the path at stride-matched speed: marching in place
       // with a walking gait is pure foot skating. Deterministic in t.
@@ -2120,11 +2233,20 @@ const TK = {
       const perimeter = Math.PI * (3 * (radius + radiusZ) - Math.sqrt((3 * radius + radiusZ) * (radius + 3 * radiusZ)));
       g.userData.walk = (t) => people.forEach((p, i) => {
         const travelled = t * groundSpeed;
-        const a = (i / count) * Math.PI * 2 + (travelled / Math.max(1, perimeter)) * Math.PI * 2;
-        p.position.set(cx + Math.cos(a) * radius, 0, cz + Math.sin(a) * radiusZ);
+        const a = p.angle0 + (travelled / Math.max(1, perimeter)) * Math.PI * 2;
+        p.h.position.set(cx + Math.cos(a) * p.radiusI, 0, cz + Math.sin(a) * p.radiusZI);
         // tangent heading (derivative of the ellipse), facing +Z local
-        p.rotation.y = Math.atan2(-Math.sin(a) * radius, Math.cos(a) * radiusZ);
-        p.userData.walk(travelled / groundSpeed + i * 0.25, 7);
+        p.h.rotation.y = Math.atan2(-Math.sin(a) * p.radiusI, Math.cos(a) * p.radiusZI);
+        // Gait phase from THIS person's leg length: taller people step
+        // slower at the same ground speed (no skating from scale jitter).
+        p.h.userData.walk(travelled / TK.motion.strideSpeed(p.scaleI, 7) + i * 0.25, 7);
+      });
+      // Standing crowd facing the subject (workers watching a build):
+      // use instead of walk() where orbiting would be decorative.
+      g.userData.idle = (t) => people.forEach((p, i) => {
+        p.h.position.set(cx + Math.cos(p.angle0) * p.radiusI, 0, cz + Math.sin(p.angle0) * p.radiusZI);
+        p.h.rotation.y = Math.atan2(cx - p.h.position.x, cz - p.h.position.z);
+        p.h.userData.idle(t + i * 0.7);
       });
       return g;
     }
@@ -2183,13 +2305,13 @@ const TK = {
       tex.anisotropy = 8;
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
       const aspect = c.width / c.height;
-      sprite.scale.set(0.95 * aspect, 0.95, 1);
+      sprite.scale.set(0.78 * aspect, 0.78, 1); // was 0.95: labels covered half the portrait frame
       sprite.renderOrder = 999;
       g.add(sprite);
 
       if (stemHeight > 0) {
-        g.add(TK.mesh.cyl(0.03, 0.03, stemHeight, TK.mat.glow(color, 1), [0, -stemHeight / 2 - 0.45, 0], 8));
-        g.add(TK.mesh.sphere(0.11, TK.mat.glow(color, 1.5), [0, -stemHeight - 0.45, 0], 10));
+        g.add(TK.mesh.cyl(0.03, 0.03, stemHeight, TK.mat.glow(color, 1), [0, -stemHeight / 2 - 0.38, 0], 8));
+        g.add(TK.mesh.sphere(0.11, TK.mat.glow(color, 1.5), [0, -stemHeight - 0.38, 0], 10));
       }
       g.position.copy(TK.v3(pos));
       return g;
@@ -2208,7 +2330,7 @@ const TK = {
         cap.position.copy(pt); cap.quaternion.copy(bar.quaternion);
         g.add(cap);
       });
-      const badge = TK.ui.label(text, mid.clone().add(new THREE.Vector3(0, 0.35, 0.4)), color);
+      const badge = TK.ui.label(text, mid.clone().add(new THREE.Vector3(0, 0.30, 0.30)), color);
       badge.scale.setScalar(0.76);
       g.add(badge);
       return g;
@@ -2245,7 +2367,7 @@ function buildMasterPrompt(topic, lang, region, durationPref) {
 - Regional Context: ${chosenRegion}
 - Target Duration: ${chosenDur}
 
-ACTION: Start with a 2-line Producer's Note recommending the ideal duration and shot count (6 to 9 shots) for "${cleanTopic}". If Language is set to "Ask me in chat", ask me to confirm my preferred language and duration first; otherwise generate the full copy-ready VOICEOVER SCRIPT block and the 3D SCENE CODE block right now.`
+ACTION: Start with a Producer's Note of exactly 2 lines: line 1 recommends duration + shot count (6 to 9 shots); line 2 is the STORY SPINE in this form: "SPINE: [who] wants [goal], but [obstacle], so [attempt that changes everything]." If you cannot write that spine, your angle is weak — invent a better one before writing anything else. If Language is set to "Ask me in chat", ask me to confirm my preferred language and duration first; otherwise generate the full copy-ready VOICEOVER SCRIPT block and the 3D SCENE CODE block right now.`
     : `USER PREFERENCES SO FAR:
 - Language: ${chosenLang}
 - Regional Context: ${chosenRegion}
@@ -2254,22 +2376,32 @@ ACTION: Start with a 2-line Producer's Note recommending the ideal duration and 
 ACTION (INTERACTIVE ONBOARDING):
 Since I haven't typed my topic yet, greet me in 2 short lines and:
 1. Suggest 6 irresistible, high-retention 3D explainer topics tailored to my Region (${chosenRegion}) and what you know about my interests—mixing regional history/engineering marvels (e.g., for Egypt & MENA: Great Pyramid's Hidden Chambers, Raising Ancient Obelisks, Suez Canal Mega-Ships, Saladin's Citadel Siege Defenses, Aswan High Dam) with legendary global machines/wonders (Trojan Horse, Viking Longship, Medieval Trebuchet, Saturn V).
-2. Next to each suggested topic, state your **Recommended Duration & Shot Count** (e.g., "42s • 8 Shots") and the 1-line "Curiosity Hook" that makes it go viral.
+2. Next to each suggested topic, state your **Recommended Duration & Shot Count** (e.g., "42s • 8 Shots"), the 1-line "Curiosity Hook", and its story spine ("[who] wants [goal], but [obstacle], so..."). Suggest STORIES with a person/object in trouble, never bare fact topics.
 3. Ask me to reply with: (a) My chosen topic, (b) My desired language, and (c) My preferred duration.`;
 
   return `You are the Lead Creative Producer & 3D Technical Director for a viral 3D Explainer Shorts studio (style of Zack D. Films / fern / Toon Studio 3D).
 
 ====================================================================
-PART 1: DEEP, DETAILED "BRAIN-FLOW" STORYTELLING (LONGER STORY, CRISP PACE)
+PART 1: TELL ONE CONNECTED STORY — NEVER A LIST OF FACTS
 ====================================================================
-Never write short, rushed 3-shot summaries. Deliver a **deep, detailed 6 to 9 shot story (32 to 50 seconds total, 90 to 145 words)** where each shot lasts **4.2 to 5.0 seconds** of crisp visual action and every sentence flows naturally from the previous one:
-- SHOT 1 (The Paradox Hook): Pose a mind-bending engineering mystery or scale contrast.
-- SHOT 2 (The Raw Material & Weight): Zoom in on the weight/size of a single component next to humans or modern objects.
-- SHOT 3 (The Hidden Physics Trick): Show the clever physical mechanism (wet sand cutting friction, 5:1 leverage, water buoyancy, gears) with 3D force arrows.
-- SHOT 4 (Assembly / Motion in Action): Show how the structure rises up ramps or how the machine operates.
-- SHOT 5 (The X-Ray Cutaway Reveal): Turn outer walls into translucent glass (\`TK.mat.glass\`) to reveal hidden internal chambers, stress vaults, or warriors inside.
-- SHOT 6 (The Climax Turning Point): The high-impact moment (boulder shattering a castle wall, laser alignment to True North, trapdoor opening at midnight).
-- SHOT 7+ (The Legacy & Scale Payoff): Side-by-side comparison against modern landmarks.
+You are not an encyclopedia. A viewer stays for a person in trouble, not for numbers. Deliver a **6 to 9 shot story (32 to 50 seconds, 90 to 145 words)**, each shot **4.2 to 5.0 seconds**, built like this:
+
+BEFORE WRITING (silently, never output this): invent 3 different angles — e.g. (a) POV of one worker/character/object inside the event, (b) an impossible comparison that makes the scale physical, (c) start from the failure/disaster and rewind. Pick the angle with the strongest spine: "[who] wants [goal], but [obstacle], so [attempt]." If all three spines are weak, invent more. Do not settle for the first obvious angle.
+
+THE CAUSAL CHAIN (the core rule): every shot must CAUSE the next. Think "because / but / therefore", never "and then". Test each line: if you can delete it and the next line still makes sense, it is disconnected — cut or rewrite it. Forbidden: listing events, dates, features, or statistics in sequence; starting lines with "Also", "Another", "In addition", "Then they built...".
+- SHOT 1 — HOOK (first 2 seconds): an impossible claim, a danger, a mystery, or a visual contradiction that opens a curiosity loop. Name the person/object and their problem immediately. Do NOT answer the hook yet.
+- SHOT 2 — THE OBSTACLE GETS PERSONAL: the goal collides with reality (weight, heat, time, enemy, physics). Show what failure would cost this specific character/crew.
+- SHOT 3 — FIRST ATTEMPT: they try the obvious solution. It works a little — or fails in a way that teaches the hidden trick.
+- SHOT 4 — THE CLEVER TURN: the real mechanism (wet sand, leverage, buoyancy, gears) appears BECAUSE the attempt demanded it, not as a trivia insert.
+- SHOT 5 — RE-HOOK: "But that created a worse problem..." Raise the stakes; the solution must now survive a bigger test (scale, speed, enemy, collapse).
+- SHOT 6 — CLIMAX: the attempt succeeds or fails at full scale, on screen, with visible cause and consequence.
+- SHOT 7+ — PAYOFF + CALLBACK: answer the exact hook from shot 1, echo its wording with new meaning so the video loops, and end with a comment question born from the story's choice ("Would you have pulled, or waited?") — never a generic "What do you think?" or follow request.
+
+NUMBERS RULE — NO NAKED NUMBERS: maximum 3 numbers in the whole script. Every number must (1) be translated into human scale or consequence ("as heavy as two cars, so one slip could crush the crew"), and (2) change what happens next. If a number changes nothing, delete it. Never stack two numbers in one line. Dates and measurements that only impress are banned. Heights and sizes especially must become something the viewer can SEE immediately after the number — "146 meters, as tall as an 11-floor building" — and the scene must SHOW that comparison object standing beside it at true relative scale (building silhouette, bus, giraffe, football field: your choice, pick the most visual one for the topic). A number the viewer cannot picture is a number they will forget.
+ENTERTAINMENT RULES: concrete sensory detail over abstraction (rope biting into hands, sand hissing under runners — not "it was difficult"); short punchy lines mixed with one longer breath; tension then release in every two shots; exactly ONE surprising visual metaphor for the whole video, shown on screen, not just spoken; write narration like a storyteller talking to one friend, never like a textbook or a list being read aloud.
+VISUAL STORY RULES: each shot visualizes the CAUSE or EFFECT being spoken that second — the viewer must SEE why the next thing happens. One memorable set-piece the viewer will screenshot. Camera movement reveals information (push in on the crack, pull back to reveal scale), never decorative orbiting. On-screen labels: maximum ONE per shot, maximum 4 words, and never a statistic dump — if the narration already says it, the label must add a comparison or nothing.
+
+SELF-CHECK BEFORE OUTPUT (silently rewrite until all pass; never output this checklist): 1) Does every line cause the next? 2) Is every number translated and consequential? 3) Is the hook answered only at the payoff? 4) Is there a person/object the viewer cares about? 5) Would a viewer comment to answer, argue, or correct something? Any "no" = rewrite that part. A correct-but-boring script is a FAILED script. These are principles, not a fill-in template: the angle, metaphor, character, and comparisons are yours to invent — surprise me, as long as the chain holds.
 
 ====================================================================
 PART 2: TWO COPY-READY OUTPUT BLOCKS
@@ -2361,9 +2493,11 @@ const SHOWCASE_SCRIPTS = {
         group.add(palm);
         group.add(TK.mesh.rock(0.55, '#b39b6d', [-6.9, 0.22, -2.2]));
         group.add(TK.mesh.rock(0.4, '#a8905f', [6.6, 0.16, -3.4]));
-        group.add(TK.ui.dimensionLine([4.5, 0.1, 4.5], [4.5, 5.5, 4.5], "146.6 METERS", "#facc15"));
-        group.add(TK.ui.label("2,300,000 BLOCKS", [-2.2, 5.8, 0], "#38bdf8", "6.5 MILLION TONS", 1.4));
-        return (localT, p) => { pyr.userData.animateStack(p); crowd.userData.walk(localT); palm.userData.update(localT); };
+        group.add(TK.ui.dimensionLine([4.9, 0.1, 0], [4.9, 5.5, 0], "146.6 METERS", "#facc15"));
+        group.add(TK.ui.label("2,300,000 BLOCKS", [-2.4, 6.2, 0], "#38bdf8", "6.5 MILLION TONS", 1.2));
+        // Crew stands watching the stack rise; orbiting the pyramid in a
+        // perfect ring was decorative motion with no job to do.
+        return (localT, p) => { pyr.userData.animateStack(p); crowd.userData.idle(localT); palm.userData.update(localT); };
       }
     },
     {
@@ -2374,33 +2508,36 @@ const SHOWCASE_SCRIPTS = {
       camera: { from: [-5, 3.5, 9.5], to: [3.5, 4.0, 8.5], lookAt: [0, 1.5, 0], fov: 40 },
       build(group, THREE, TK) {
         group.add(TK.mesh.plinth(8, 6, '#785a32'));
-        const block = TK.mesh.box(2.6, 1.6, 1.6, TK.mat.stone('#e5c07b'), [0, 1.1, 0]);
-        const lever = TK.mesh.cyl(0.08, 0.1, 4.2, TK.mat.wood('#5c3317'), [-1.8, 0.7, 0], 10);
+        const block = TK.mesh.box(2.6, 1.6, 1.6, TK.mat.stone('#e5c07b'), [0, 0.8, 0]);
+        const lever = TK.mesh.cyl(0.08, 0.1, 3.4, TK.mat.wood('#5c3317'), [-2.05, 0.6, 0], 10);
         lever.rotation.z = 1.25;
         group.add(block, lever);
+        group.add(TK.mesh.rock(0.42, '#8d8577', [-1.95, 0.16, 0])); // fulcrum the lever bears on
         // Visible cause: one worker hangs on the lever end (grip pose,
         // hands at the bar), another pushes the block face. Neither the
         // lever nor the block moves on its own.
-        const leverWorker = TK.mesh.human('#f59e0b', 0.78);
-        leverWorker.position.set(-3.55, 0, 0.15);
+        const leverWorker = TK.mesh.human('#f59e0b', 0.78, false, { seed: 4 });
+        leverWorker.position.set(-3.76, 0.1, 0.15);
         leverWorker.rotation.y = Math.PI / 2; // face +x toward the lever/block
-        const pushWorker = TK.mesh.human('#38bdf8', 0.78);
-        pushWorker.position.set(1.78, 0, 0.55); // hands land on block face x=1.3
-        pushWorker.rotation.y = -Math.PI / 2; // face -x into the block face (x=1.3)
+        // Push worker on the SAME side as the lever, shoving the left
+        // face: pushing the right face opposed the lift torque.
+        const pushWorker = TK.mesh.human('#38bdf8', 0.78, false, { seed: 6 });
+        pushWorker.position.set(-1.92, 0, 0.72); // palms (0.56 ahead) meet left face x=-1.3 as it tilts
+        pushWorker.rotation.y = Math.PI / 2; // face +x into the block
         group.add(leverWorker, pushWorker);
-        group.add(TK.ui.label("2,500 KG PER STONE", [0, 3.6, 0], "#facc15", "CARVED WITH COPPER TOOLS", 1.1));
+        group.add(TK.ui.label("2,500 KG PER STONE", [-0.6, 3.9, 0], "#facc15", "CARVED WITH COPPER TOOLS", 0.9));
         const blockShadow = TK.motion.groundShadow(block, { radius: 1.7, opacity: 0.4 });
         return (localT, p) => {
           // Lever the block up on one bottom edge: the pivot edge stays in
           // contact with the plinth at every tilt angle (no sinking/floating).
           // Tilt is driven by the workers' heave (strain bell), not free easing.
           const strain = Math.sin(Math.min(1, p * 1.15) * Math.PI);
-          const tilt = strain * 0.16;
+          const tilt = strain * 0.13;
           block.rotation.z = -tilt;
           block.position.y = TK.motion.edgePivotY(1.3, 0.8, tilt, 0.0);
-          lever.rotation.z = 1.25 + tilt * 1.4;
+          lever.rotation.z = 1.25 + tilt * 0.45; // tip stays wedged under the rising edge
           leverWorker.userData.grip(0.35 + 0.65 * strain, localT);
-          leverWorker.position.y = -0.10 * strain; // body weight pulls the bar down
+          leverWorker.position.y = 0.10 * (1 - strain); // hangs on the bar, feet touch as it lowers (was sinking below ground)
           pushWorker.userData.push(strain, 0, localT * 2);
           blockShadow.userData.update(0);
         };
@@ -2421,7 +2558,7 @@ const SHOWCASE_SCRIPTS = {
         const wetPatch = TK.mesh.box(4.6, 0.03, 2.1, TK.mat.sand('#7d5c33', true), [0, 0.26, 0]);
         group.add(wetPatch);
         const tracks = [-0.75, 0.75].map(z => {
-          const tr = TK.mesh.box(1, 0.025, 0.20, TK.mat.sand('#8a6a3e', true), [START_X, 0.262, z]);
+          const tr = TK.mesh.box(1, 0.025, 0.20, TK.mat.sand('#8a6a3e', true), [START_X, 0.282, z]); // above wet-patch top, no z-fight
           group.add(tr);
           return tr;
         });
@@ -2453,7 +2590,7 @@ const SHOWCASE_SCRIPTS = {
         const workers = [], ropes = [];
         for (let i = 0; i < 6; i++) {
           const row = i % 2 === 0 ? -0.52 : 0.52;
-          const w = TK.mesh.human('#f59e0b', 0.68);
+          const w = TK.mesh.human('#f59e0b', 0.68, false, { seed: i + 2 });
           w.rotation.y = Math.PI / 2; // face +x, direction of travel
           group.add(w);
           const rope = TK.mesh.dynamicRope(12, 0.028);
@@ -2463,7 +2600,7 @@ const SHOWCASE_SCRIPTS = {
         }
         // Water pourer walking beside the front, jar tilted, stream onto
         // the sand ahead of the runners: the cause of the wet patch.
-        const pourer = TK.mesh.human('#38bdf8', 0.68);
+        const pourer = TK.mesh.human('#38bdf8', 0.68, false, { seed: 9 });
         pourer.rotation.y = Math.PI / 2;
         group.add(pourer);
         const jar = new THREE.Group();
@@ -2477,7 +2614,7 @@ const SHOWCASE_SCRIPTS = {
         group.add(stream);
         const splash = TK.mesh.cyl(0.34, 0.42, 0.03, TK.mat.water('#2b7ea6'), [0, 0.275, 0], 20);
         group.add(splash);
-        group.add(TK.ui.label("WET SAND = -50% FRICTION", [0, 3.7, 0], "#38bdf8", "WOODEN SLEDGE HAULING"));
+        group.add(TK.ui.label("WET SAND = -50% FRICTION", [0, 3.9, 0], "#38bdf8", "WOODEN SLEDGE HAULING"));
         return (localT, p) => {
           // CAUSE OF MOTION: crew steps/leans first (ropes taut), sledge
           // breaks away after, then both hold. Load is flat between pulls.
@@ -2501,7 +2638,7 @@ const SHOWCASE_SCRIPTS = {
             // offset outboard so it passes the shoulder, not the torso).
             ropes[i].userData.update(
               [sledgeX + 1.68, 0.52, wk.row],
-              [wx + 0.38, 0.97, wk.row + Math.sign(wk.row) * 0.10],
+              [wx + 0.42, 0.89, wk.row + Math.sign(wk.row) * 0.10],
               { tension: 0.22 + 0.78 * haul.strain, sway: 0.05 }
             );
           });
@@ -2510,8 +2647,8 @@ const SHOWCASE_SCRIPTS = {
           const px = sledgeX + 2.05;
           pourer.position.set(px, 0.245, 1.32);
           pourer.userData.push(0.45, haul.loadMoving, (TRAVEL * haul.load / TK.motion.strideSpeed(0.68, 7)) * 7);
-          jar.position.set(px + 0.42, 0.92, 1.22);
-          stream.userData.update([px + 0.62, 0.88, 1.16], [px + 0.95, 0.28, 0.72], { tension: 0.92, sagScale: 0.35 });
+          jar.position.set(px + 0.48, 0.90, 1.22); // at the pourer's extended hands
+          stream.userData.update([px + 0.68, 0.86, 1.16], [px + 0.95, 0.28, 0.72], { tension: 0.92, sagScale: 0.35 });
           splash.position.set(px + 0.95, 0.275, 0.72);
           dusts.forEach((d, i) => {
             d.position.x = sledgeX - 1.55;
@@ -2531,8 +2668,8 @@ const SHOWCASE_SCRIPTS = {
         // Smooth earthen ramp surface over the steps: stone, sledge and
         // crew feet all rest on THIS plane (no step-edge popping/clipping).
         const SLOPE = Math.atan2(3.8, 6.5);
-        const rampY = (x) => (x + 3.25) * (3.8 / 6.5) + 0.10;
-        const rampSlab = TK.mesh.box(7.6, 0.18, 2.3, TK.mat.sand('#b98f55'), [0, 1.92, 0]);
+        const rampY = (x) => (x + 3.25) * (3.8 / 6.5) + 0.13; // slab TOP surface, runners/feet rest on it
+        const rampSlab = TK.mesh.box(7.0, 0.18, 2.3, TK.mat.sand('#b98f55'), [0, 1.92, 0]); // ends land on the stairs, no cantilever
         rampSlab.rotation.z = SLOPE;
         group.add(rampSlab);
         const START_X = -2.7, TRAVEL = 2.9;
@@ -2564,7 +2701,7 @@ const SHOWCASE_SCRIPTS = {
         const workers = [], ropes = [];
         for (let i = 0; i < 4; i++) {
           const row = i % 2 === 0 ? -0.48 : 0.48;
-          const w = TK.mesh.human('#f59e0b', 0.66);
+          const w = TK.mesh.human('#f59e0b', 0.66, false, { seed: i + 7 });
           w.rotation.y = Math.PI / 2;
           group.add(w);
           const rope = TK.mesh.dynamicRope(12, 0.028);
@@ -2572,7 +2709,7 @@ const SHOWCASE_SCRIPTS = {
           workers.push({ w, row, off: 1.75 + Math.floor(i / 2) * 0.85 });
           ropes.push(rope);
         }
-        group.add(TK.ui.label("INCLINED RAMP SYSTEM", [0, 5.4, 0], "#facc15", "CREWS HAULING ON ROPES"));
+        group.add(TK.ui.label("INCLINED RAMP SYSTEM", [0, 5.7, 0], "#facc15", "CREWS HAULING ON ROPES"));
         return (localT, p) => {
           // Stone moves ONLY in the pull window; between pulls it holds,
           // slips back a little on the slope, then the crew recovers it.
@@ -2590,7 +2727,7 @@ const SHOWCASE_SCRIPTS = {
             wk.w.userData.pull(Math.min(1, 0.25 + haul.strain), haul.stepping, gaitPhase + i * 0.4);
             ropes[i].userData.update(
               [sx + 0.92 * Math.cos(SLOPE), rampY(sx) + 0.92 * Math.sin(SLOPE) + 0.24, wk.row],
-              [wx + 0.37, rampY(wx) + 0.70, wk.row + Math.sign(wk.row) * 0.09],
+              [wx + 0.41, rampY(wx) + 0.63, wk.row + Math.sign(wk.row) * 0.09],
               { tension: 0.30 + 0.70 * haul.strain, sway: 0.04 }
             );
           });
@@ -2612,16 +2749,16 @@ const SHOWCASE_SCRIPTS = {
         shell.position.y = 2.75; shell.rotation.y = Math.PI / 4;
         group.add(shell);
         for (let i = 0; i < 9; i++) {
-          const w = (9 - i) * 0.84;
+          const w = (9 - i) * 0.78; // clears the glass shell faces (0.84 poked through)
           group.add(TK.mesh.box(w, 0.56, w * 0.42, TK.mat.stone('#b4925a'), [0, i * 0.56 + 0.28, -w * 0.25]));
         }
         const gallery = TK.mesh.box(0.45, 0.7, 2.3, TK.mat.glow('#facc15', 1.1), [-0.5, 2.1, 0.2]);
         gallery.rotation.set(-0.46, Math.PI / 2, 0);
         const kingsChamber = TK.mesh.box(1.2, 0.75, 0.8, TK.mat.glow('#ef4444', 1.3), [0.8, 2.9, 0.2]);
         group.add(gallery, kingsChamber);
-        group.add(TK.ui.label("KING'S CHAMBER", [1.1, 5.1, 0.2], "#ef4444", "5 GRANITE STRESS VAULTS", 1.3));
-        group.add(TK.ui.label("GRAND GALLERY", [-1.9, 3.5, 0.5], "#facc15", "8.6M CORBELLED HALL", 0.9));
-        return (localT) => { kingsChamber.scale.setScalar(1 + Math.sin(localT * 4) * 0.05); };
+        group.add(TK.ui.label("KING'S CHAMBER", [1.3, 5.4, 0.2], "#ef4444", "5 GRANITE STRESS VAULTS", 1.3));
+        group.add(TK.ui.label("GRAND GALLERY", [-2.1, 3.8, 0.5], "#facc15", "8.6M CORBELLED HALL", 0.9));
+        return () => {}; // static cutaway: a pulsing chamber was fake motion
       }
     },
     {
@@ -2638,8 +2775,8 @@ const SHOWCASE_SCRIPTS = {
         const beam = TK.fx.beam([0, 3.2, 0], [0, 7.5, -5.5], '#38bdf8', 0.1);
         const northStar = TK.mesh.sphere(0.38, TK.mat.glow('#fde047', 2.0), [0, 7.5, -5.5], 16);
         group.add(pyr, compass, beam, northStar);
-        group.add(TK.ui.label("0.05° OF TRUE NORTH", [0, 5.6, 0], "#38bdf8", "POLARIS STAR ALIGNMENT"));
-        return (localT) => { northStar.scale.setScalar(1 + Math.sin(localT * 6) * 0.15); };
+        group.add(TK.ui.label("0.05° OF TRUE NORTH", [0, 5.9, 0], "#38bdf8", "POLARIS STAR ALIGNMENT"));
+        return (localT) => { northStar.scale.setScalar(1 + Math.sin(localT * 6) * 0.07); }; // gentle twinkle
       }
     },
     {
@@ -2656,13 +2793,24 @@ const SHOWCASE_SCRIPTS = {
         liberty.add(TK.mesh.box(1.2, 1.5, 1.2, TK.mat.stone('#94a3b8'), [0, 0.75, 0]));
         liberty.add(TK.mesh.cyl(0.28, 0.42, 1.5, TK.mat.solid('#34d399', 0.5), [0, 2.25, 0], 14));
         liberty.add(TK.mesh.sphere(0.18, TK.mat.solid('#34d399'), [0, 3.1, 0]));
+        // Crown spikes + raised torch arm: without them it read as a pawn.
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2;
+          liberty.add(TK.mesh.cone(0.045, 0.3, TK.mat.solid('#34d399', 0.5), [Math.cos(a) * 0.16, 3.32, Math.sin(a) * 0.16], 6));
+        }
+        const torchArm = TK.mesh.cyl(0.07, 0.09, 0.85, TK.mat.solid('#34d399', 0.5), [0.42, 2.95, 0], 8);
+        torchArm.rotation.z = -0.6;
+        liberty.add(torchArm);
+        liberty.add(TK.mesh.sphere(0.13, TK.mat.glow('#fbbf24', 1.6), [0.68, 3.42, 0], 10));
         group.add(pyr, liberty);
-        group.add(TK.ui.dimensionLine([-4.8, 0.1, 1.2], [-4.8, 5.1, 1.2], "146.6M GIZA", "#facc15"));
+        group.add(TK.ui.dimensionLine([-4.6, 0.1, 0.6], [-4.6, 5.1, 0.6], "146.6M GIZA", "#facc15"));
         group.add(TK.ui.label("93M STATUE OF LIBERTY", [1.8, 4.3, 0], "#34d399"));
         return (localT, p) => {
+          // Rise into frame at true proportions (scale.y squashed both
+          // monuments like rubber during the comparison).
           const r1 = TK.easeOut(p / 0.45);
-          pyr.scale.y = Math.max(0.01, r1); pyr.position.y = 2.55 * r1;
-          liberty.scale.y = Math.max(0.01, TK.easeOut((p - 0.18) / 0.45));
+          pyr.position.y = 2.55 - (1 - r1) * 5.1;
+          liberty.position.y = -(1 - TK.easeOut((p - 0.18) / 0.45)) * 3.6;
         };
       }
     }
@@ -2690,7 +2838,7 @@ const SHOWCASE_SCRIPTS = {
         const crew = [], ropes = [];
         for (let i = 0; i < 4; i++) {
           const row = i % 2 === 0 ? -0.75 : 0.75;
-          const w = TK.mesh.human('#f59e0b', 0.64);
+          const w = TK.mesh.human('#f59e0b', 0.64, false, { seed: i + 11 });
           w.rotation.y = Math.PI / 2;
           group.add(w);
           const rope = TK.mesh.dynamicRope(12, 0.03);
@@ -2698,7 +2846,7 @@ const SHOWCASE_SCRIPTS = {
           crew.push({ w, row, off: 3.35 + Math.floor(i / 2) * 0.85 });
           ropes.push(rope);
         }
-        group.add(TK.ui.dimensionLine([-3.2, 0.1, 2.0], [-3.2, 5.9, 2.0], "10.5M TALL", "#facc15"));
+        group.add(TK.ui.dimensionLine([-3.6, 0.1, 1.6], [-3.6, 5.9, 1.6], "10.5M TALL", "#facc15"));
         return (localT, p) => {
           const haul = TK.motion.haulCycle(p, 3);
           const x = TK.lerp(-1.8, -0.5, haul.load);
@@ -2711,7 +2859,7 @@ const SHOWCASE_SCRIPTS = {
             const wx = -1.8 + crewTravel + c.off;
             c.w.position.set(wx, 0, c.row);
             c.w.userData.pull(haul.strain, haul.stepping, gaitPhase + i * 0.4);
-            ropes[i].userData.update([x + 2.32, 0.72, c.row], [wx + 0.36, 0.67, c.row + Math.sign(c.row) * 0.09],
+            ropes[i].userData.update([x + 2.32, 0.72, c.row], [wx + 0.40, 0.61, c.row + Math.sign(c.row) * 0.09],
               { tension: 0.22 + 0.78 * haul.strain, sway: 0.05 });
           });
         };
@@ -2726,7 +2874,7 @@ const SHOWCASE_SCRIPTS = {
       build(group, THREE, TK) {
         const horse = TK.prefab.trojanHorse({ xray: true });
         group.add(horse);
-        group.add(TK.ui.label("30 GREEK WARRIORS", [0, 5.6, 0], "#ef4444", "HIDDEN IN HOLLOW BELLY", 1.0));
+        group.add(TK.ui.label("30 GREEK WARRIORS", [-0.7, 6.4, 0], "#ef4444", "HIDDEN IN HOLLOW BELLY", 1.2)); // clear of the head
         return (localT) => { horse.userData.idleCrew(localT); };
       }
     },
@@ -2746,7 +2894,7 @@ const SHOWCASE_SCRIPTS = {
         // straight through its platform, legs and wheels).
         const crowd = TK.fx.crowd(10, 4.6, '#ef4444', 0.6, true, { radiusZ: 2.85 });
         group.add(horse, rope, climber, fire1, fire2, crowd);
-        group.add(TK.ui.label("MIDNIGHT AMBUSH", [0, 5.8, 0], "#f97316", "GATES UNLOCKED FROM INSIDE"));
+        group.add(TK.ui.label("MIDNIGHT AMBUSH", [0, 6.2, 0], "#f97316", "GATES UNLOCKED FROM INSIDE"));
         return (localT, p) => {
           fire1.userData.update(localT); fire2.userData.update(localT); crowd.userData.walk(localT);
           // Slide down the rope gripping it (facing the horse, hands up
@@ -2755,7 +2903,11 @@ const SHOWCASE_SCRIPTS = {
           const turnP = TK.clamp((p - 0.48) / 0.10);
           const walkP = TK.clamp((p - 0.58) / 0.36);
           const dist = walkP * 0.55;
-          climber.position.set(-0.15, (1 - TK.easeIn(slide, 1.7)) * 2.35, 1.78 + dist);
+          const cy = (1 - TK.easeIn(slide, 1.7)) * 2.35;
+          // Body tracks the slanted rope so the gripping hands (0.10 in
+          // front of the chest at this scale) stay on the line.
+          const ropeZ = 1.78 - 0.104 * (cy + 0.83);
+          climber.position.set(-0.15, cy, ropeZ + 0.10 + dist);
           climber.rotation.y = Math.PI * (1 - turnP);
           if (walkP > 0) climber.userData.walk(dist / TK.motion.strideSpeed(0.6, 6), 6);
           else if (turnP > 0) climber.userData.idle(localT);
@@ -2774,7 +2926,7 @@ const SHOWCASE_SCRIPTS = {
       narration: "How did medieval engineers smash two-meter thick castle walls using nothing but gravity?",
       sfx: "wood",
       env: "grassland",
-      camera: { from: [-7.5, 4.2, 12], to: [4.5, 5.5, 10.5], lookAt: [0, 2.8, 0], fov: 40 },
+      camera: { from: [-7.5, 4.2, 12.5], to: [5, 6.2, 13], lookAt: [0, 3.3, 0], fov: 42 }, // wider: stone apex stays in frame
       build(group, THREE, TK) {
         const treb = TK.prefab.trebuchet();
         group.add(treb);
@@ -2784,16 +2936,17 @@ const SHOWCASE_SCRIPTS = {
         group.add(engineer);
         const triggerRope = TK.mesh.dynamicRope(10, 0.026);
         group.add(triggerRope);
+        group.add(TK.mesh.cyl(0.05, 0.05, 0.4, TK.mat.metal('#475569', 0.3), [1.9, 0.5, 1.15], 8)); // trigger pin the rope ties to
         group.add(TK.mesh.rock(0.42, '#7d7264', [-3.4, 0.2, 1.9]));
         group.add(TK.mesh.rock(0.3, '#8d8172', [-2.9, 0.14, 2.3]));
-        group.add(TK.ui.label("6,000 KG COUNTERWEIGHT", [1.5, 5.7, 0], "#facc15", "5:1 LEVERAGE RATIO", 1.0));
+        group.add(TK.ui.label("6,000 KG COUNTERWEIGHT", [1.8, 6.1, 0], "#facc15", "5:1 LEVERAGE RATIO", 1.1));
         return (localT, p) => {
           treb.userData.animateSwing(p);
           // Engineer heaves the trigger rope; the swing (starts p=0.28)
           // is the counterweight's gravity, released by this pull.
           const strain = p < 0.30 ? Math.sin(TK.clamp(p / 0.30) * Math.PI * 0.5) : Math.max(0.15, 1 - (p - 0.30) * 3);
           engineer.userData.pull(strain, 0, localT * 2);
-          triggerRope.userData.update([1.9, 0.55, 1.15], [3.48, 0.72, 1.42], { tension: 0.25 + 0.75 * strain });
+          triggerRope.userData.update([1.9, 0.62, 1.15], [3.53, 0.67, 1.42], { tension: 0.25 + 0.75 * strain });
         };
       }
     },
@@ -2809,7 +2962,7 @@ const SHOWCASE_SCRIPTS = {
         const smoke = TK.fx.smoke([1.5, 1.5, 0], 1.5);
         group.add(wall, boulder, smoke);
         const boulderShadow = TK.motion.groundShadow(boulder, { radius: 0.75, opacity: 0.45 });
-        group.add(TK.ui.label("200 KM/H IMPACT", [0.8, 5.5, 0], "#ef4444", "90 KG STONE BOULDER"));
+        group.add(TK.ui.label("200 KM/H IMPACT", [0.4, 5.8, 0], "#ef4444", "90 KG STONE BOULDER"));
         // Wall face is at x = 1.5 - 0.375 = 1.125; with radius 0.56 the
         // boulder's centre stops at x = 0.565 on contact, then drops,
         // rebounds, bounces and rolls to a stop clear of the wall face.
@@ -2817,17 +2970,17 @@ const SHOWCASE_SCRIPTS = {
         return (localT, p) => {
           wall.userData.animateImpact(p, 0.35);
           smoke.visible = p > 0.35;
-          if (p > 0.35) smoke.userData.update(localT);
+          if (p > 0.35) smoke.userData.update(localT - 1.75); // age from impact, not mid-cycle pop-in
           if (p < 0.35) {
             const fp = p / 0.35;
             boulder.position.copy(TK.motion.projectile([-9.0, 4.6, 0], impactPoint, fp, { height: 1.3 }));
           } else {
             const dt = (p - 0.35) * 2.6;
             // Rebound BACK from the wall face, bounce, roll to a stop.
-            const flight = TK.motion.ballistic(impactPoint, [-1.15, -0.4, 0], dt, { radius: 0.56, bounce: 0.32 });
+            const flight = TK.motion.ballistic(impactPoint, [-1.3, -2.0, 0], dt, { radius: 0.56, bounce: 0.32 }); // vy carries through the hit
             boulder.position.copy(flight.position);
           }
-          boulder.rotation.z = -(boulder.position.x + 9.0) / 0.56;
+          boulder.rotation.z = -(boulder.position.x + 9.0) / 0.56 * 0.35; // flight spin, not rolling-without-slipping in air
           boulderShadow.userData.update(0);
         };
       }
@@ -2846,10 +2999,12 @@ const SHOWCASE_SCRIPTS = {
       camera: { from: [-7, 4.2, 11.5], to: [5, 5.2, 10.0], lookAt: [0, 1.8, 0], fov: 40 },
       build(group, THREE, TK) {
         const ship = TK.prefab.ship({ length: 7.4, sailColor: '#dc2626' });
-        const ripples = TK.fx.waterRipples([0, 0.15, 0], 4.5, '#38bdf8');
+        const ripples = TK.fx.waterRipples([0, 0.08, 0], 4.5, '#38bdf8');
+        ripples.scale.set(1.45, 1, 0.62); // hull-shaped ellipse, not rings through the oars
         group.add(ship, ripples);
-        group.add(TK.ui.dimensionLine([-3.5, 0.4, 2.3], [3.5, 0.4, 2.3], "30M OAK HULL", "#facc15"));
-        group.add(TK.ui.label("1 METER SHALLOW DRAFT", [0, 6.0, 0], "#38bdf8", "OCEAN + RIVER READY"));
+        // No foreground dimension line: its badge covered the oar/water
+        // contact points. The fact lives in the label subtext instead.
+        group.add(TK.ui.label("1 METER SHALLOW DRAFT", [0, 6.1, 0], "#38bdf8", "30M OAK HULL, RIVER READY"));
         return (localT) => { ship.userData.animateRow(localT); ripples.userData.update(localT); };
       }
     }
@@ -2963,10 +3118,10 @@ sunLight.shadow.normalBias = 0.012; // enough vs acne, small enough to keep cont
 threeScene.add(sunLight);
 threeScene.add(sunLight.target);
 
-const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
 rimLight.position.set(-12, 9, -11);
 threeScene.add(rimLight);
-const fillLight = new THREE.DirectionalLight(0xffe4c7, 0.22);
+const fillLight = new THREE.DirectionalLight(0xffe4c7, 0.12); // weak fill: modelling comes from the sun
 fillLight.position.set(-8, 5, 12);
 threeScene.add(fillLight);
 
@@ -3172,7 +3327,7 @@ envGroup.add(silhouetteGroup);
 
 const gridFloorMesh = new THREE.Mesh(
   new THREE.PlaneGeometry(90, 90),
-  new THREE.MeshStandardMaterial({ map: getProceduralTexture('grid'), roughness: 0.6, metalness: 0.2 })
+  new THREE.MeshStandardMaterial({ map: getProceduralTexture('grid'), roughness: 0.85, metalness: 0.0, envMapIntensity: 0.3 })
 );
 gridFloorMesh.rotation.x = -Math.PI / 2;
 gridFloorMesh.position.y = -0.01;
@@ -3285,7 +3440,7 @@ function applyEnvPreset(envName, t) {
     terrainPosAttr.needsUpdate = true;
     terrainGeo.computeVertexNormals();
   }
-  particlesMesh.rotation.y = t * 0.03;
+  particlesMesh.rotation.y = t * 0.012; // slow drift, not a rotating starfield
   particlesMesh.position.y = Math.sin(t * 0.4) * 0.15;
   // Clouds drift and birds circle/flap: pure functions of frame time t.
   cloudsGroup.rotation.y = t * 0.0035;

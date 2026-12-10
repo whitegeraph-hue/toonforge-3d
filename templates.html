@@ -2361,7 +2361,32 @@ Pick a style. Copy the prompt. Paste the code back. Export.
 
     document.getElementById('copyPromptBtn').addEventListener('click', async (e) => {
       const tpl = TEMPLATES[currentTpl];
-      const prompt = `You are a hand-drawn animation director creating a "${tpl.name}" Short in ${tplLang.value} about: "${tplTopic.value}". Keep this template's exact identity, style and structure — improve within it, do not replace it with another format.\n\nART DIRECTION: restraint over effects. Limited palette, generous negative space, rough crayon line, visible grain, clean bold ALL-CAPS titles in one strong font (never a handwriting font), long holds, and pose acting where the pose change tells the story. Fewer, meaningful movements; no generic particles, confetti or glossy HUDs.\nSTRUCTURE: a curiosity hook in the first 2 seconds, one clear beat per shot, a payoff, and end on a question viewers can answer in comments. Captions: big bold ALL-CAPS, 2-3 words at a time, white with the current word yellow and a thick black outline.\n\nReturn:\n1. VOICEOVER SCRIPT: Clean spoken text block.\n2. SCENE CODE: A single \`\`\`javascript block defining window.SCENE following this exact template structure (available built-in .GLB models for TK.gltf.add: 'soldier', 'robot', 'horse', 'fox', 'helmet', 'lantern', 'car'):\n\n\`\`\`javascript\n${tpl.code}\n\`\`\``;
+      const storyAngle = {
+        'glb-3d': 'One character/object wants something on this stage, but another blocks it — every entrance must cause the next reaction; end by making the viewer choose who wins.',
+        'stickman-rough': 'One stick figure with a real problem: he wants comfort/safety/food, but the world makes it absurd — each prop he touches must cause the next gag or danger.',
+        'ink-noir': 'One lone figure against impossible odds: the environment (bridge, storm, army) is the real opponent — the turn must come from using that environment, not from being stronger.',
+        'glb-quiz': 'A mystery object with a clue trail: each clue must narrow the answer and raise the stakes; the reveal must recontextualize the first clue, and the final question asks their score.',
+        'whiteboard-explainer': 'One person stuck at step zero: each drawn step exists because the previous step failed or demanded it; end on the step viewers always skip and ask if they skip it.',
+        'kinetic-data': 'One shocking number that ruins a belief: each stat must overturn the previous one, ending with the number that changes what the viewer should do.'
+      }[currentTpl] || 'One character wants a goal, but an obstacle forces a clever attempt.';
+      const prompt = `You are a storyteller and hand-drawn animation director creating a "${tpl.name}" Short in ${tplLang.value} about: "${tplTopic.value}". Keep this template's exact identity, style and structure — improve within it, do not replace it with another format.
+
+TELL ONE CONNECTED STORY, NEVER A LIST OF FACTS. Before writing (silently, never output this): invent 3 angles — POV of a character/object inside it, an impossible comparison, or failure-first — and pick the strongest spine: "[who] wants [goal], but [obstacle], so [attempt]." If the spine is weak, invent a better angle. Template angle: ${storyAngle}
+CAUSAL CHAIN: every shot causes the next ("because / but / therefore", never "and then"). If a line can be deleted and the next still makes sense, cut or rewrite it. No listing events, dates, features or statistics; no lines starting "Also" or "Another".
+STRUCTURE: hook in the first 2 seconds (impossible claim, danger, mystery or visual contradiction) that opens a curiosity loop; obstacle gets personal; first attempt; clever turn that the attempt forced; mid-video re-hook ("but that created a worse problem"); climax; payoff that answers the hook and echoes its wording so it loops; final comment question born from the story choice, never generic.
+NUMBERS: maximum 3 in the whole script, never two in one line. No naked numbers — translate each into human scale/consequence ("as heavy as two cars, so...") and make it change what happens next, or delete it. Heights/sizes must become visible immediately after the number ("as tall as an 11-floor building") and the scene must SHOW that comparison object beside it at true relative scale — your choice of comparison, pick the most visual one.
+ENTERTAINMENT: concrete sensory detail, stakes, tension/release, short punchy lines, exactly one surprising visual metaphor shown on screen. Narration sounds like a storyteller talking to one friend, never a textbook.
+ART DIRECTION: restraint over effects. Limited palette, generous negative space, rough crayon line, visible grain, clean bold ALL-CAPS titles in one strong font (never a handwriting font), long holds, pose acting where the pose change tells the story. Each shot visualizes the cause/effect being spoken; nothing heavy moves without a visible cause (hands, ropes, levers, gravity). Captions: big bold ALL-CAPS, 2-3 words at a time, white with the current word yellow and a thick black outline. On-screen labels: max one per shot, max 4 words, never a statistic dump.
+SELF-CHECK before output (silently rewrite until all pass; never output the checklist): Does every line cause the next? Is every number translated and consequential? Is the hook answered only at the payoff? Would a viewer comment to answer or argue? A correct-but-boring script is a failed script. These are principles, not a fill-in template: angle, metaphor and comparisons are yours to invent — surprise me, as long as the chain holds.
+
+Return:
+1. Producer's Note: 2 lines only — duration/shot count, then "SPINE: [who] wants [goal], but [obstacle], so [attempt]."
+2. VOICEOVER SCRIPT: clean spoken text block, only the spoken sentences.
+3. SCENE CODE: A single \`\`\`javascript block defining window.SCENE following this exact template structure (available built-in .GLB models for TK.gltf.add: 'soldier', 'robot', 'horse', 'fox', 'helmet', 'lantern', 'car'):
+
+\`\`\`javascript
+${tpl.code}
+\`\`\``;
       await navigator.clipboard.writeText(prompt);
       const old = e.target.textContent;
       e.target.textContent = '✓ Skill Prompt Copied!';
