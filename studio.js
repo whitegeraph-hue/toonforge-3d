@@ -92,6 +92,202 @@ function getProceduralTexture(kind, baseHex = '#d6b87c') {
   return tex;
 }
 
+// ============================================================================
+// DETERMINISTIC MOTION CORE (pure math, no THREE/DOM, no Math.random)
+// Same inputs => same frame, so preview scrubbing and MP4 export agree.
+// Everything animated in TK below is a closed-form function of shot-local
+// time / progress p: arcs that clear obstacles, gravity projectiles,
+// anticipation + overshoot/settle easings, ground contact clamps, and a
+// gait cycle with a planted stance foot. TK.motion wraps these for THREE.
+// ============================================================================
+// __MOTION_CORE_START__
+const MotionCore = (() => {
+  const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+  const lerp = (a, b, t) => a + (b - a) * clamp(t);
+  const frac = (v) => v - Math.floor(v);
+  const smoothstep = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
+  // Accelerating ease: velocity is HIGHEST at t=1 (throws, launches, swings
+  // through the release point). easeInOut does the opposite and must not be
+  // used for anything that is released / launched / struck.
+  const easeIn = (t, power = 2.2) => Math.pow(clamp(t), power);
+  const easeOut = (t) => 1 - Math.pow(1 - clamp(t), 3);
+  const easeInOut = (t) => { const x = clamp(t); return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+  // Wind-up: dips slightly negative (crouch / pull-back), then accelerates
+  // into the move. For characters and machines, never for falling objects.
+  const anticipate = (t, amount = 0.07) => {
+    const x = clamp(t), a = 0.22;
+    if (x < a) return -amount * Math.sin((Math.PI * x) / a);
+    return easeIn((x - a) / (1 - a), 2);
+  };
+  // Overshoot-and-settle (easeOutBack): passes 1, comes back, ends exactly 1.
+  // For things that arrive and stop: blocks landing, lids, signs, raises.
+  const settle = (t, overshoot = 1.1) => {
+    const x = clamp(t), c = overshoot;
+    return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2);
+  };
+  // Full launch profile: anticipation dip, hard acceleration THROUGH the
+  // release point (~t=0.82, where velocity peaks), then follow-through
+  // overshoot that settles back to exactly 1. Trebuchet arms, catapults,
+  // punches, kicks.
+  const launchEase = (t) => {
+    const x = clamp(t), a = 0.18, rel = 0.82;
+    if (x < a) return -0.05 * Math.sin((Math.PI * x) / a);
+    if (x < rel) return Math.pow((x - a) / (rel - a), 2.4);
+    const u = (x - rel) / (1 - rel);
+    return 1 + 0.06 * Math.sin(u * Math.PI) * (1 - u * 0.35);
+  };
+  // Gravity drop: distance fallen grows with t^2, so a falling object speeds
+  // up and arrives with impact velocity (easeOut would float it down).
+  // Returns the height still remaining above the landing point.
+  const dropOffset = (q, height) => (q <= 0 ? height : q >= 1 ? 0 : height * (1 - q * q));
+  // Impact pulse after landing (q>=1): 1 at contact, decaying oscillation.
+  // Drive squash / dust / camera shake from this; never let the object sink
+  // below its contact point instead.
+  const impactPulse = (q) => (q < 1 ? 0 : Math.exp(-7 * (q - 1)) * Math.cos((q - 1) * 22));
+  // Parabolic arc from->to. `height` is the apex height ABOVE the straight
+  // chord. Horizontal motion is linear in t, vertical is quadratic: this is
+  // a true gravity trajectory, not a sine bump.
+  const arcPoint = (from, to, t, height = 1) => {
+    const x = clamp(t);
+    return [
+      lerp(from[0], to[0], x),
+      lerp(from[1], to[1], x) + 4 * height * x * (1 - x),
+      lerp(from[2], to[2], x)
+    ];
+  };
+  // Smallest arc height whose parabola stays above every obstacle collider
+  // ({x, z, top, radius}) by `margin`. This is the anti-"stone through the
+  // ladder" guarantee: declare what is in the way, get a path over it.
+  const clearanceHeight = (from, to, obstacles = [], margin = 0.25, base = 0) => {
+    let h = base;
+    const dx = to[0] - from[0], dz = to[2] - from[2];
+    const len2 = dx * dx + dz * dz || 1e-9;
+    for (const o of obstacles) {
+      const sRaw = ((o.x - from[0]) * dx + (o.z - from[2]) * dz) / len2;
+      const sC = clamp(sRaw, 0.02, 0.98);
+      const px = from[0] + dx * sC, pz = from[2] + dz * sC;
+      const reach = (o.radius || 0) + margin;
+      const perp = Math.hypot(o.x - px, o.z - pz);
+      if (perp > reach) continue;
+      // Guarantee clearance across the obstacle's whole extent along the
+      // path, not just above its centre (the parabola is lower at the edges).
+      const halfSpan = Math.sqrt(Math.max(0, reach * reach - perp * perp)) / Math.sqrt(len2);
+      for (let i = 0; i <= 8; i++) {
+        const s = clamp(sC - halfSpan + (2 * halfSpan * i) / 8, 0.02, 0.98);
+        const need = (o.top + margin) - lerp(from[1], to[1], s);
+        if (need > 0) h = Math.max(h, need / (4 * s * (1 - s)));
+      }
+    }
+    return Math.min(h, 14);
+  };
+  const clearanceArcPoint = (from, to, t, obstacles = [], margin = 0.25, base = 0) =>
+    arcPoint(from, to, t, clearanceHeight(from, to, obstacles, margin, base));
+  // Analytic ballistic flight with ground contact: gravity arc, one damped
+  // bounce (if impact is hard enough), then a friction roll-out that stops.
+  // The object can never go below groundY + radius. Pure function of dt.
+  const ballistic = (from, vel, dt, opts = {}) => {
+    const g = opts.gravity || 9.8;
+    const floor = (opts.groundY || 0) + (opts.radius || 0);
+    const bounce = opts.bounce !== undefined ? opts.bounce : 0.35;
+    const y0 = Math.max(from[1], floor);
+    if (dt <= 0) return { pos: [from[0], y0, from[2]], landed: false, rolling: false, impactTime: 0 };
+    const tHit = (vel[1] + Math.sqrt(vel[1] * vel[1] + 2 * g * (y0 - floor))) / g;
+    if (dt < tHit) {
+      return {
+        pos: [from[0] + vel[0] * dt, Math.max(floor, y0 + vel[1] * dt - 0.5 * g * dt * dt), from[2] + vel[2] * dt],
+        landed: false, rolling: false, impactTime: tHit
+      };
+    }
+    let lx = from[0] + vel[0] * tHit, lz = from[2] + vel[2] * tHit;
+    let vx = vel[0] * 0.72, vz = vel[2] * 0.72, tLand = tHit;
+    const vyHit = vel[1] - g * tHit;
+    if (bounce > 0 && Math.abs(vyHit) > 1.2) {
+      const vy2 = -vyHit * bounce, t2 = (2 * vy2) / g;
+      if (dt < tHit + t2) {
+        const tau = dt - tHit;
+        return {
+          pos: [lx + vx * tau, Math.max(floor, floor + vy2 * tau - 0.5 * g * tau * tau), lz + vz * tau],
+          landed: true, rolling: false, impactTime: tHit
+        };
+      }
+      lx += vx * t2; lz += vz * t2; vx *= 0.6; vz *= 0.6; tLand = tHit + t2;
+    }
+    const tau = Math.max(0, dt - tLand), k = 1.8;
+    const roll = (1 - Math.exp(-k * tau)) / k;
+    return { pos: [lx + vx * roll, floor, lz + vz * roll], landed: true, rolling: true, impactTime: tHit };
+  };
+  // Highest surface under an object's footprint: sample a height profile
+  // across [x-halfWidth, x+halfWidth] so a hauled/carried object rests ON
+  // steps and ramps instead of clipping through their edges.
+  const surfaceHeight = (profile, x, halfWidth = 0, samples = 5) => {
+    let m = -Infinity;
+    for (let i = 0; i < samples; i++) {
+      const off = samples === 1 ? 0 : -halfWidth + (2 * halfWidth * i) / (samples - 1);
+      m = Math.max(m, profile(x + off));
+    }
+    return m;
+  };
+  // Centre height of a box pivoting on one bottom edge (levering a block):
+  // keeps the pivot edge exactly on the surface at any tilt angle.
+  const edgePivotY = (halfW, halfH, angle, surfaceY = 0) =>
+    surfaceY + halfH * Math.cos(Math.abs(angle)) + halfW * Math.sin(Math.abs(angle));
+  const groundClampY = (y, groundY = 0, halfHeight = 0) => Math.max(y, groundY + halfHeight);
+  // Gait cycle. Stance leg (62% of cycle) sweeps back at CONSTANT angular
+  // speed so the planted foot moves evenly under the body; swing leg folds
+  // at the knee to clear the ground. Body bob is solved from the stance
+  // leg's forward kinematics so the stance foot stays exactly on y=0.
+  const GAIT = { thigh: 0.33, shin: 0.32, hipHeight: 0.65, stance: 0.62 };
+  const gait = (phase, amplitude = 0.48) => {
+    const leg = (offset) => {
+      const u = frac(phase / (2 * Math.PI) + offset);
+      if (u < GAIT.stance) {
+        const s = u / GAIT.stance;
+        return { hip: amplitude * (2 * s - 1), knee: 0.05 + 0.04 * Math.sin(Math.PI * s), stance: true };
+      }
+      const s = (u - GAIT.stance) / (1 - GAIT.stance);
+      return { hip: amplitude * (1 - 2 * smoothstep(s)), knee: 0.95 * Math.sin(Math.PI * s), stance: false };
+    };
+    const legL = leg(0), legR = leg(0.5);
+    const drop = (l) => GAIT.thigh * Math.cos(l.hip) + GAIT.shin * Math.cos(l.hip + l.knee);
+    const stanceDrops = [legL, legR].filter(l => l.stance).map(drop);
+    const bob = (stanceDrops.length ? Math.max(...stanceDrops) : GAIT.hipHeight) - GAIT.hipHeight;
+    return {
+      legL, legR, bob,
+      armL: -legL.hip * 0.72, armR: -legR.hip * 0.72,
+      elbowL: 0.35 + 0.18 * Math.sin(phase + Math.PI),
+      elbowR: 0.35 + 0.18 * Math.sin(phase),
+      sway: 0.035 * Math.sin(phase), yaw: 0.07 * Math.sin(phase), lean: 0.07
+    };
+  };
+  // Ground speed that matches the gait (no foot skating): move the body at
+  // this many units/sec while calling walk(t, speed) on a human of `scale`.
+  const strideSpeed = (scale = 1, speed = 6, amplitude = 0.48) =>
+    (speed / (2 * Math.PI)) * 4 * GAIT.hipHeight * Math.sin(amplitude) * scale;
+  return {
+    clamp, lerp, frac, smoothstep, easeIn, easeOut, easeInOut, anticipate,
+    settle, launchEase, dropOffset, impactPulse, arcPoint, clearanceHeight,
+    clearanceArcPoint, ballistic, surfaceHeight, edgePivotY, groundClampY,
+    GAIT, gait, strideSpeed
+  };
+})();
+// __MOTION_CORE_END__
+
+let _contactShadowTex = null;
+function getContactShadowTexture() {
+  if (_contactShadowTex) return _contactShadowTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  _contactShadowTex = new THREE.CanvasTexture(c);
+  return _contactShadowTex;
+}
+
 const TK = {
   v3(v, y = 0, z = 0) {
     if (v instanceof THREE.Vector3) return v.clone();
@@ -105,6 +301,93 @@ const TK = {
   elastic(t) {
     const x = TK.clamp(t);
     return (x === 0 || x === 1) ? x : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
+  },
+  // Motion easings (see MotionCore). Additive: existing easeOut/easeInOut/
+  // elastic/lerp/clamp keep their exact behaviour for pasted scene code.
+  easeIn(t, power) { return MotionCore.easeIn(t, power); },
+  anticipate(t, amount) { return MotionCore.anticipate(t, amount); },
+  settle(t, overshoot) { return MotionCore.settle(t, overshoot); },
+  launchEase(t) { return MotionCore.launchEase(t); },
+
+  // Deterministic motion layer. Every helper is a pure function of
+  // shot-local time / progress: scrubbing and export render identical frames.
+  motion: {
+    core: MotionCore,
+    easeIn: MotionCore.easeIn,
+    anticipate: MotionCore.anticipate,
+    settle: MotionCore.settle,
+    launchEase: MotionCore.launchEase,
+    dropOffset: MotionCore.dropOffset,
+    impactPulse: MotionCore.impactPulse,
+    gait: MotionCore.gait,
+    strideSpeed: MotionCore.strideSpeed,
+    surfaceHeight: MotionCore.surfaceHeight,
+    edgePivotY: MotionCore.edgePivotY,
+    // Gravity arc from->to; opts.height = apex above the chord.
+    arc(from, to, t, opts = {}) {
+      const a = TK.v3(from), b = TK.v3(to);
+      const p = MotionCore.arcPoint([a.x, a.y, a.z], [b.x, b.y, b.z], t, opts.height !== undefined ? opts.height : 1);
+      return new THREE.Vector3(p[0], p[1], p[2]);
+    },
+    // Arc guaranteed to clear obstacle colliders [{x,z,top,radius}].
+    clearanceHeight(from, to, obstacles, margin, base) {
+      const a = TK.v3(from), b = TK.v3(to);
+      return MotionCore.clearanceHeight([a.x, a.y, a.z], [b.x, b.y, b.z], obstacles, margin, base);
+    },
+    clearanceArc(from, to, t, obstacles = [], opts = {}) {
+      const a = TK.v3(from), b = TK.v3(to);
+      const p = MotionCore.clearanceArcPoint([a.x, a.y, a.z], [b.x, b.y, b.z], t, obstacles, opts.margin, opts.height || 0);
+      return new THREE.Vector3(p[0], p[1], p[2]);
+    },
+    // Thrown object: constant horizontal velocity, parabolic fall.
+    projectile(from, to, t, opts = {}) { return TK.motion.arc(from, to, t, opts); },
+    // Free ballistic flight from a release state; bounces/rolls on ground.
+    ballistic(from, vel, dt, opts = {}) {
+      const a = TK.v3(from), v = TK.v3(vel);
+      const r = MotionCore.ballistic([a.x, a.y, a.z], [v.x, v.y, v.z], dt, opts);
+      return { position: new THREE.Vector3(r.pos[0], r.pos[1], r.pos[2]), landed: r.landed, rolling: r.rolling, impactTime: r.impactTime };
+    },
+    // Set obj.position along an arc / clearance arc; returns obj.
+    moveArc(obj, from, to, t, opts = {}) { obj.position.copy(TK.motion.arc(from, to, t, opts)); return obj; },
+    moveClearanceArc(obj, from, to, t, obstacles, opts = {}) { obj.position.copy(TK.motion.clearanceArc(from, to, t, obstacles, opts)); return obj; },
+    // Contact clamp: obj centre never below groundY + halfHeight.
+    clampToGround(obj, groundY = 0, halfHeight = 0) {
+      obj.position.y = MotionCore.groundClampY(obj.position.y, groundY, halfHeight);
+      return obj;
+    },
+    // Soft blob shadow that grounds an object visually even where the sun
+    // shadow is faint. Radius in world units; sits at y=0.02 by default.
+    contactShadow(radius = 0.6, opacity = 0.5, pos) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, opacity, depthWrite: false })
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.scale.setScalar(radius);
+      m.renderOrder = 2;
+      m.name = 'contactShadow';
+      if (pos) m.position.copy(TK.v3(pos)); else m.position.y = 0.02;
+      return m;
+    },
+    // Contact shadow that follows a moving object (same parent space):
+    // grows/fades with height so jumps and throws read clearly.
+    // Call after obj is parented; then shadow.userData.update(groundY?)
+    // each frame. Returns the shadow mesh.
+    groundShadow(obj, opts = {}) {
+      const radius = opts.radius || 0.6, baseOpacity = opts.opacity !== undefined ? opts.opacity : 0.5;
+      const shadow = TK.motion.contactShadow(radius, baseOpacity);
+      if (obj.parent) obj.parent.add(shadow);
+      shadow.userData.update = (groundY) => {
+        const gy = groundY !== undefined ? groundY : (opts.groundY || 0);
+        const h = Math.max(0, obj.position.y - gy);
+        shadow.position.set(obj.position.x, gy + 0.02, obj.position.z);
+        shadow.scale.setScalar(radius * (1 + h * 0.14));
+        shadow.material.opacity = baseOpacity * TK.clamp(1 - h / 7, 0.22, 1);
+        return shadow;
+      };
+      shadow.userData.update();
+      return shadow;
+    }
   },
 
   mat: {
@@ -258,26 +541,72 @@ const TK = {
     human(color = '#38bdf8', scale = 1, hasShield = false) {
       const g = new THREE.Group();
       const bodyMat = TK.mat.solid(color, 0.4), skinMat = TK.mat.solid('#f1c27d', 0.5);
-      const legL = TK.mesh.cyl(0.09, 0.08, 0.65, bodyMat, [-0.12, 0.32, 0], 10);
-      const legR = TK.mesh.cyl(0.09, 0.08, 0.65, bodyMat, [0.12, 0.32, 0], 10);
-      const torso = TK.mesh.box(0.42, 0.62, 0.24, bodyMat, [0, 0.92, 0]);
-      const head = TK.mesh.sphere(0.19, skinMat, [0, 1.44, 0], 14);
-      const armL = TK.mesh.cyl(0.07, 0.06, 0.55, skinMat, [-0.29, 0.92, 0], 10);
-      const armR = TK.mesh.cyl(0.07, 0.06, 0.55, skinMat, [0.29, 0.92, 0], 10);
-      g.add(legL, legR, torso, head, armL, armR);
+      // Articulated rig: limbs hang from hip/shoulder pivots (not their own
+      // centres), with knee/elbow joints and feet. All motion happens on the
+      // inner `body` group so walk() never overwrites the position/rotation
+      // scene code sets on the returned group.
+      const body = new THREE.Group();
+      g.add(body);
+      const makeLeg = (x) => {
+        const hip = new THREE.Group(); hip.position.set(x, 0.65, 0);
+        hip.add(TK.mesh.cyl(0.09, 0.075, 0.33, bodyMat, [0, -0.165, 0], 10));
+        const knee = new THREE.Group(); knee.position.set(0, -0.33, 0);
+        knee.add(TK.mesh.cyl(0.07, 0.055, 0.32, bodyMat, [0, -0.16, 0], 10));
+        knee.add(TK.mesh.box(0.13, 0.05, 0.26, TK.mat.solid('#334155', 0.6), [0, -0.295, 0.05]));
+        hip.add(knee);
+        body.add(hip);
+        return { hip, knee };
+      };
+      const makeArm = (x) => {
+        const shoulder = new THREE.Group(); shoulder.position.set(x, 0.53, 0);
+        shoulder.add(TK.mesh.cyl(0.07, 0.06, 0.3, skinMat, [0, -0.15, 0], 10));
+        const elbow = new THREE.Group(); elbow.position.set(0, -0.3, 0);
+        elbow.add(TK.mesh.cyl(0.055, 0.05, 0.26, skinMat, [0, -0.13, 0], 10));
+        elbow.add(TK.mesh.sphere(0.06, skinMat, [0, -0.28, 0], 10));
+        shoulder.add(elbow);
+        return { shoulder, elbow };
+      };
+      const legL = makeLeg(-0.12), legR = makeLeg(0.12);
+      const upper = new THREE.Group(); upper.position.y = 0.65;
+      body.add(upper);
+      upper.add(TK.mesh.box(0.42, 0.62, 0.24, bodyMat, [0, 0.27, 0]));
+      upper.add(TK.mesh.sphere(0.19, skinMat, [0, 0.79, 0], 14));
+      const armL = makeArm(-0.29), armR = makeArm(0.29);
+      upper.add(armL.shoulder, armR.shoulder);
       if (hasShield) {
-        const helmet = TK.mesh.cone(0.22, 0.28, TK.mat.gold('#d97706'), [0, 1.62, 0], 12);
-        const shield = TK.mesh.cyl(0.34, 0.34, 0.06, TK.mat.gold('#b45309'), [-0.36, 0.92, 0.15], 18);
+        const helmet = TK.mesh.cone(0.22, 0.28, TK.mat.gold('#d97706'), [0, 0.97, 0], 12);
+        const shield = TK.mesh.cyl(0.34, 0.34, 0.06, TK.mat.gold('#b45309'), [-0.36, 0.27, 0.15], 18);
         shield.rotation.x = Math.PI / 2;
-        const spear = TK.mesh.cyl(0.025, 0.025, 1.9, TK.mat.wood(), [0.36, 1.1, 0.1], 8);
-        g.add(helmet, shield, spear);
+        const spear = TK.mesh.cyl(0.025, 0.025, 1.9, TK.mat.wood(), [0.36, 0.45, 0.1], 8);
+        upper.add(helmet, shield, spear);
       }
+      const shadow = TK.motion.contactShadow(0.36, 0.42);
+      g.add(shadow);
       g.scale.setScalar(scale);
-      g.userData.walk = (t, speed = 6) => {
-        legL.rotation.x = Math.sin(t * speed) * 0.45;
-        legR.rotation.x = -Math.sin(t * speed) * 0.45;
-        armL.rotation.x = -Math.sin(t * speed) * 0.35;
-        armR.rotation.x = Math.sin(t * speed) * 0.35;
+      g.userData.parts = { body, upper, legL, legR, armL, armR, shadow };
+      // Planted-foot gait (MotionCore.gait): stance foot sweeps back evenly
+      // and stays on the ground, swing foot folds clear, body bobs/sways.
+      // Move the group at TK.motion.strideSpeed(scale, speed) units/sec in
+      // its facing direction (+Z local) for zero foot skating.
+      g.userData.walk = (t, speed = 6, amount = 1) => {
+        const gt = MotionCore.gait(t * speed);
+        const a = TK.clamp(amount, 0, 1);
+        legL.hip.rotation.x = gt.legL.hip * a;
+        legL.knee.rotation.x = gt.legL.knee * a;
+        legR.hip.rotation.x = gt.legR.hip * a;
+        legR.knee.rotation.x = gt.legR.knee * a;
+        // Shield/spear arms are loaded: they swing far less.
+        armL.shoulder.rotation.x = gt.armL * a * (hasShield ? 0.25 : 1);
+        armR.shoulder.rotation.x = gt.armR * a * (hasShield ? 0.4 : 1);
+        armL.elbow.rotation.x = -gt.elbowL * a;
+        armR.elbow.rotation.x = -gt.elbowR * a;
+        body.position.y = gt.bob * a;
+        body.position.x = 0.02 * Math.sin(t * speed) * a;
+        body.rotation.z = gt.sway * a;
+        upper.rotation.y = gt.yaw * a;
+        upper.rotation.x = gt.lean * a;
+        shadow.scale.setScalar(0.36 * (1 - gt.bob * a * 1.6));
+        shadow.material.opacity = 0.42 * (1 + gt.bob * a * 2.2);
       };
       return g;
     },
@@ -327,7 +656,7 @@ const TK = {
           const clip = (opts.anim && THREE.AnimationClip.findByName(gltf.animations, opts.anim)) || gltf.animations[0];
           const action = mixer.clipAction(clip);
           action.play();
-          holder.userData.setTime = (t) => mixer.setTime(t * (opts.speed || 1));
+          holder.userData.setTime = (t) => mixer.setTime(Math.max(0, t - (opts.startAt || 0)) * (opts.speed || 1) + (opts.offset || 0));
         }
         if (typeof renderPreview === 'function') renderPreview();
       };
@@ -350,7 +679,8 @@ const TK = {
               blocks.push({
                 px: (ix - (side - 1) / 2) * blockW,
                 py: y * blockH + blockH / 2,
-                pz: (iz - (side - 1) / 2) * blockW
+                pz: (iz - (side - 1) / 2) * blockW,
+                layer: y
               });
             }
           }
@@ -367,19 +697,40 @@ const TK = {
       capstone.rotation.y = Math.PI / 4;
       g.add(capstone);
       const dummy = new THREE.Object3D();
+      // Per-block schedule: stagger is a hash of the column (px,pz), so the
+      // block above a column always starts exactly one layer-step after the
+      // block below it. Identical gravity-drop curves, time-shifted, can
+      // never interpenetrate: the upper block stays >= one block-height
+      // above the lower one for the whole fall.
+      blocks.forEach(b => {
+        const h = Math.sin(b.px * 12.9898 + b.pz * 78.233) * 43758.5453;
+        b.start = (b.layer / layers) * 0.58 + (h - Math.floor(h)) * 0.06;
+        b.dur = 0.12;
+      });
       g.userData.animateStack = (p) => {
-        const sp = TK.clamp(p / 0.82);
         blocks.forEach((b, i) => {
-          const bp = TK.easeOut((sp - (i / blocks.length) * 0.78) / 0.22);
-          dummy.position.set(b.px, b.py + (1 - bp) * 5.2, b.pz);
-          dummy.scale.setScalar(bp > 0.01 ? 1 : 0.0001);
+          const q = (p - b.start) / b.dur;
+          // Gravity fall (accelerating), then a squash settle on contact.
+          // y is clamped at the slot: a block can never sink into the stack.
+          const y = b.py + MotionCore.dropOffset(q, 5.6);
+          const pulse = MotionCore.impactPulse(q);
+          const squashY = 1 - pulse * 0.07;
+          // Centre shifts with squash so the block's bottom stays planted
+          // on the layer below instead of sinking into it.
+          dummy.position.set(b.px, Math.max(b.py, y) + (squashY - 1) * blockH * 0.47, b.pz);
+          if (q <= 0) dummy.scale.setScalar(0.0001);
+          else dummy.scale.set(1 + pulse * 0.045, squashY, 1 + pulse * 0.045);
           dummy.updateMatrix();
           inst.setMatrixAt(i, dummy.matrix);
         });
         inst.instanceMatrix.needsUpdate = true;
-        const capP = TK.easeOut((p - 0.78) / 0.14);
-        capstone.visible = capP > 0.01;
-        capstone.position.y = (layers * blockH + 0.35) + (1 - capP) * 5.5;
+        const capQ = (p - 0.74) / 0.16;
+        const capY = layers * blockH + 0.35;
+        capstone.visible = capQ > 0;
+        const capPulse = MotionCore.impactPulse(capQ);
+        const capSquashY = 1 - capPulse * 0.08;
+        capstone.position.y = Math.max(capY, capY + MotionCore.dropOffset(capQ, 5.5)) + (capSquashY - 1) * 0.375;
+        capstone.scale.set(1 + capPulse * 0.05, capSquashY, 1 + capPulse * 0.05);
       };
       g.userData.animateStack(1);
       return g;
@@ -390,9 +741,14 @@ const TK = {
       const woodMain = TK.mat.wood('#8b5a2b'), woodDark = TK.mat.wood('#5c3a1b');
       const bodyMat = opts.xray ? TK.mat.glass('#f59e0b', 0.24) : woodMain;
       g.add(TK.mesh.box(4.6, 0.32, 2.6, woodDark, [0, 0.58, 0]));
+      const wheels = [];
       [[-1.6, -1.32], [1.6, -1.32], [-1.6, 1.32], [1.6, 1.32]].forEach(([wx, wz]) => {
-        g.add(TK.mesh.wheel(0.56, 0.22, 8, woodDark, [wx, 0.58, wz]));
+        const w = TK.mesh.wheel(0.56, 0.22, 8, woodDark, [wx, 0.58, wz]);
+        wheels.push(w);
+        g.add(w);
       });
+      g.userData.wheels = wheels;
+      g.userData.wheelRadius = 0.56;
       [[-1.25, -0.82], [1.25, -0.82], [-1.25, 0.82], [1.25, 0.82]].forEach(([lx, lz]) => {
         g.add(TK.mesh.box(0.52, 2.2, 0.52, woodDark, [lx, 1.72, lz]));
       });
@@ -441,13 +797,49 @@ const TK = {
       bucket.add(TK.mesh.box(1.25, 1.5, 1.25, timber, [0, -1.15, 0]));
       bucket.add(TK.mesh.box(1.3, 0.16, 1.3, iron, [0, -0.5, 0]));
       armPivot.add(bucket);
-      armPivot.add(TK.mesh.sphere(0.44, TK.mat.glow('#f97316', 1.4), [-4.8, -0.4, 0], 16));
+      // Projectile lives in trebuchet space (not on the arm) so it can leave
+      // the sling: before release it is placed on the arm analytically,
+      // after release it flies a gravity arc, bounces and rolls to a stop.
+      const projectile = TK.mesh.sphere(0.44, TK.mat.glow('#f97316', 1.4), [-4.8, 3.7, 0], 16);
+      g.add(projectile);
+      const projShadow = TK.motion.groundShadow(projectile, { radius: 0.55, opacity: 0.45 });
+      const RELEASE_ANGLE = 0.65;
+      const armPoint = (angle) => {
+        const th = -angle, lx = -4.8, ly = -0.4;
+        return [lx * Math.cos(th) - ly * Math.sin(th), 4.1 + lx * Math.sin(th) + ly * Math.cos(th), 0];
+      };
+      const releasePos = armPoint(RELEASE_ANGLE);
+      // Tangent to the arm's arc at release, scaled to a throwing speed.
+      const rel = [releasePos[0], releasePos[1] - 4.1];
+      const relLen = Math.hypot(rel[0], rel[1]) || 1;
+      const releaseVel = [(rel[1] / relLen) * 5.7, (-rel[0] / relLen) * 5.7, 0];
+      g.userData.projectile = projectile;
       g.userData.animateSwing = (p) => {
-        const swing = TK.easeInOut((p - 0.28) / 0.45);
+        const q = (p - 0.28) / 0.45;
+        // Anticipation, then acceleration THROUGH release (easeInOut used to
+        // decelerate exactly when the stone should be fastest), then a
+        // follow-through overshoot that settles.
+        const swing = MotionCore.launchEase(q);
         const angle = TK.lerp(-0.52, 0.95, swing);
         armPivot.rotation.z = -angle;
-        bucket.rotation.z = angle;
+        // Counterweight bucket hangs from its pivot and lags the arm a little.
+        const swingVel = MotionCore.launchEase(q + 0.01) - swing;
+        bucket.rotation.z = angle - TK.clamp(swingVel * 6, -0.16, 0.16);
+        if (angle < RELEASE_ANGLE) {
+          const pos = armPoint(angle);
+          projectile.position.set(pos[0], pos[1], pos[2]);
+        } else {
+          // Seconds since release, approximated from shot progress so the
+          // flight stays a pure function of p (scrub/export safe).
+          const qRel = 0.18 + 0.64 * Math.pow((RELEASE_ANGLE + 0.52) / 1.47, 1 / 2.4);
+          const dt = Math.max(0, (q - qRel) * 0.45 * 5.2);
+          const flight = MotionCore.ballistic(releasePos, releaseVel, dt, { radius: 0.44, bounce: 0.15 });
+          projectile.position.set(flight.pos[0], flight.pos[1], flight.pos[2]);
+          projectile.rotation.z = -(flight.pos[0] - releasePos[0]) / 0.44;
+        }
+        projShadow.userData.update(0);
       };
+      g.userData.animateSwing(0);
       return g;
     },
 
@@ -460,7 +852,9 @@ const TK = {
       pivot.add(TK.mesh.cone(0.4, 0.65, TK.mat.gold('#facc15'), [0, 5.5, 0], 4).rotateY(Math.PI / 4));
       g.add(TK.mesh.box(1.6, 0.5, 1.6, TK.mat.stone('#94a3b8'), [0, 0.25, 0]));
       g.userData.animateRaise = (p) => {
-        pivot.rotation.z = TK.lerp(1.25, 0, TK.easeInOut(p));
+        // Haul up with a slight overshoot past vertical, then settle back:
+        // heavy things do not stop dead on the mark.
+        pivot.rotation.z = TK.lerp(1.25, 0, MotionCore.settle(p, 0.55));
       };
       return g;
     },
@@ -468,23 +862,40 @@ const TK = {
     ship(opts = {}) {
       const g = new THREE.Group(), len = opts.length || 7.2;
       const wood = TK.mat.wood(opts.color || '#6b4226');
-      g.add(TK.mesh.boatHull(len, 2.2, 1.2, wood, [0, 0.3, 0]));
-      g.add(TK.mesh.cyl(0.11, 0.14, 4.8, wood, [0, 2.7, 0], 12));
-      g.add(TK.mesh.box(0.12, 2.7, 2.9, TK.mat.solid(opts.sailColor || '#dc2626', 0.6), [0.22, 3.1, 0]));
+      // Inner hull group carries bob/roll so animateRow never overwrites a
+      // position/rotation set by scene code on the returned group.
+      const hull = new THREE.Group();
+      g.add(hull);
+      hull.add(TK.mesh.boatHull(len, 2.2, 1.2, wood, [0, 0.3, 0]));
+      hull.add(TK.mesh.cyl(0.11, 0.14, 4.8, wood, [0, 2.7, 0], 12));
+      hull.add(TK.mesh.box(0.12, 2.7, 2.9, TK.mat.solid(opts.sailColor || '#dc2626', 0.6), [0.22, 3.1, 0]));
       const oars = [];
       for (let i = -3; i <= 3; i++) {
         [-0.95, 0.95].forEach(side => {
-          g.add(TK.mesh.cyl(0.28, 0.28, 0.06, TK.mat.gold('#f59e0b'), [i * 0.75, 0.95, side], 16).rotateX(Math.PI / 2));
-          const oar = TK.mesh.cyl(0.03, 0.04, 2.2, wood, [i * 0.75, 0.75, side * 1.4], 8);
-          oar.rotation.x = side > 0 ? 0.95 : -0.95;
-          g.add(oar);
-          oars.push({ mesh: oar });
+          hull.add(TK.mesh.cyl(0.28, 0.28, 0.06, TK.mat.gold('#f59e0b'), [i * 0.75, 0.95, side], 16).rotateX(Math.PI / 2));
+          // Oar pivots at the gunwale (geometry offset), blade outboard.
+          const pivot = new THREE.Group();
+          pivot.position.set(i * 0.75, 0.95, side);
+          const oar = TK.mesh.cyl(0.03, 0.04, 2.2, wood, [0, -1.1, 0], 8);
+          pivot.add(oar);
+          pivot.rotation.x = side > 0 ? 0.95 : -0.95;
+          hull.add(pivot);
+          oars.push({ pivot, side });
         });
       }
       g.userData.animateRow = (t) => {
-        g.rotation.z = Math.sin(t * 2.2) * 0.04;
-        g.rotation.x = Math.cos(t * 1.8) * 0.03;
-        oars.forEach((o, i) => { o.mesh.rotation.z = Math.sin(t * 3.8 + (i % 3) * 0.2) * 0.35; });
+        hull.position.y = Math.sin(t * 1.8) * 0.07;
+        hull.rotation.z = Math.sin(t * 2.2) * 0.04;
+        hull.rotation.x = Math.cos(t * 1.8) * 0.03;
+        // Rowing cycle: fast drive through the water, slower recovery with
+        // blades lifted clear (rotation.x eases off during recovery).
+        const u = MotionCore.frac(t * 0.55);
+        const drive = u < 0.42 ? MotionCore.easeIn(u / 0.42, 1.6) : 1 - MotionCore.easeInOut((u - 0.42) / 0.58);
+        const lift = u < 0.42 ? 0 : Math.sin(((u - 0.42) / 0.58) * Math.PI) * 0.22;
+        oars.forEach((o) => {
+          o.pivot.rotation.z = (drive - 0.5) * 0.7;
+          o.pivot.rotation.x = (o.side > 0 ? 1 : -1) * (0.95 - lift);
+        });
       };
       return g;
     },
@@ -508,6 +919,14 @@ const TK = {
           });
         }
       }
+      // Precompute each brick's landing time/rest height so rubble comes to
+      // rest on the ground instead of spinning and sliding forever.
+      bricks.forEach(b => {
+        b.restY = bh / 2 + 0.08 * Math.abs(Math.sin(b.rx));
+        b.tLand = b.hit
+          ? (b.vy + Math.sqrt(b.vy * b.vy + 4 * 6.8 * Math.max(0, b.y0 - b.restY))) / (2 * 6.8)
+          : 0;
+      });
       g.userData.animateImpact = (p, impactAt = 0.35) => {
         if (p < impactAt) {
           bricks.forEach(b => { b.mesh.position.set(b.x0, b.y0, b.z0); b.mesh.rotation.set(0, 0, 0); });
@@ -515,8 +934,18 @@ const TK = {
           const dt = (p - impactAt) * 2.8;
           bricks.forEach(b => {
             if (!b.hit) return;
-            b.mesh.position.set(b.x0 + b.vx * dt, Math.max(bh / 2, b.y0 + b.vy * dt - 6.8 * dt * dt), b.z0 + b.vz * dt);
-            b.mesh.rotation.set(b.rx * dt, b.rz * dt * 0.5, b.rz * dt);
+            const tFly = Math.min(dt, b.tLand);
+            const tau = Math.max(0, dt - b.tLand);
+            // After landing: friction slide that decays to a stop, a small
+            // bounce/settle, and rotation frozen at its landing pose.
+            const slide = tau > 0 ? (1 - Math.exp(-3.2 * tau)) / 3.2 : 0;
+            const bounceY = tau > 0 ? 0.05 * Math.exp(-5 * tau) * Math.abs(Math.sin(tau * 14)) : 0;
+            b.mesh.position.set(
+              b.x0 + b.vx * (tFly + slide * 0.55),
+              Math.max(b.restY, b.y0 + b.vy * tFly - 6.8 * tFly * tFly) + bounceY,
+              b.z0 + b.vz * (tFly + slide * 0.55)
+            );
+            b.mesh.rotation.set(b.rx * tFly, b.rz * tFly * 0.5, b.rz * tFly);
           });
         }
       };
@@ -537,15 +966,24 @@ const TK = {
       const flame = TK.mesh.cone(0.55, 1.8, TK.mat.glow('#f97316', 1.6), [0, -0.4, 0], 16);
       flame.rotation.x = Math.PI;
       g.add(flame);
+      const rocketShadow = TK.motion.groundShadow(g, { radius: 1.15, opacity: 0.5 });
       g.userData.animateLaunch = (localT, p) => {
-        g.position.y = Math.pow(p, 2.1) * 6.5;
-        flame.scale.y = 0.85 + Math.sin(localT * 35) * 0.25;
+        // Ignition hold: shudder on the pad, then accelerating ascent.
+        // (Position is on the returned group, as before, for compatibility.)
+        const lift = MotionCore.clamp((p - 0.07) / 0.93);
+        const shudder = p < 0.1 ? Math.sin(localT * 55) * 0.012 * (p / 0.1) : 0;
+        g.position.y = Math.max(0, Math.pow(lift, 2.1) * 6.5 + shudder);
+        flame.scale.y = (p < 0.04 ? 0.25 : 0.85) + Math.sin(localT * 35) * 0.25;
+        flame.visible = p > 0.015;
+        if (rocketShadow.parent === g.parent && g.parent) rocketShadow.userData.update(0);
+        else if (g.parent && !rocketShadow.parent) { g.parent.add(rocketShadow); rocketShadow.userData.update(0); }
       };
       return g;
     }
   },
 
   fx: {
+    contactShadow(radius, opacity, pos) { return TK.motion.contactShadow(radius, opacity, pos); },
     fire(pos = [0, 0, 0], scale = 1) {
       const g = new THREE.Group();
       const outer = TK.mesh.cone(0.45 * scale, 1.2 * scale, TK.mat.glow('#f97316', 1.4), [0, 0.6 * scale, 0], 12);
@@ -791,6 +1229,18 @@ BUILT-IN TOONKIT (\`TK\`) HIGH-DETAIL PREFABS & HELPERS (USE THESE TO KEEP CODE 
 - Effects (\`TK.fx\`): \`fire([x,y,z], scale)\`, \`smoke([x,y,z], scale, hex)\`, \`beam([x1,y1,z1], [x2,y2,z2], hex, r)\`, \`waterRipples([x,y,z], maxR, hex)\`, \`crowd(count, radius, hex, scale, hasShield)\`
 - Materials (\`TK.mat\`): \`stone(hex)\`, \`wood(hex)\`, \`metal(hex, rough)\`, \`gold(hex)\`, \`solid(hex, rough)\`, \`glass(hex, opacity)\`, \`glow(hex, intensity)\`
 - Overlays (\`TK.ui\`): \`label(title, [x,y,z], hex, subtext, stemH)\`, \`dimensionLine(p1, p2, text, hex)\`, \`arrow3D(p1, p2, hex)\`
+- Motion (\`TK.motion\`, all deterministic functions of \`localT\` / \`p\`):
+  - \`TK.motion.clearanceArc(from, to, t, obstacles, {margin, height})\` -> Vector3 path that clears colliders \`[{x, z, top, radius}]\`; \`TK.motion.arc(from, to, t, {height})\` / \`TK.motion.projectile(from, to, t, {height})\` for thrown objects; \`TK.motion.ballistic(from, vel, dt, {radius, bounce})\` -> \`{position, landed, rolling}\` for free flight that bounces/rolls on the ground.
+  - Easings: \`TK.easeIn(t)\` (accelerates: throws/launches), \`TK.anticipate(t)\` (wind-up), \`TK.settle(t)\` (overshoot then stop), \`TK.launchEase(t)\` (wind-up, accelerate through release, follow-through). \`TK.motion.dropOffset(q, h)\` + \`TK.motion.impactPulse(q)\` for gravity drops with a squash settle; \`TK.motion.clampToGround(obj, groundY, halfHeight)\`; \`TK.motion.surfaceHeight(profileFn, x, halfWidth)\` to rest objects ON steps/ramps; \`TK.motion.edgePivotY(halfW, halfH, angle)\` for levering blocks.
+  - \`TK.fx.contactShadow(radius, opacity, [x,y,z])\` and \`TK.motion.groundShadow(obj, {radius})\` (then \`shadow.userData.update(groundY)\` per frame) to ground moving objects; \`TK.motion.strideSpeed(scale, speed)\` = ground speed matching \`human.userData.walk(localT, speed)\` with no foot skating.
+  - GLB models: \`TK.gltf.add(name, group, {pos, size, anim, speed, startAt})\` — animation runs on SHOT-LOCAL time (starts at \`startAt\` seconds into the shot), never global timeline time.
+
+MOTION & CONTACT RULES (non-negotiable, this is what makes it look real):
+- NEVER move an object in a straight line (\`TK.lerp\` on x/y/z) past, over, or through another object. First list the colliders in its path as \`{x, z, top, radius}\` (top = highest y of the obstacle, radius = its half-width) and move it with \`TK.motion.clearanceArc\` / \`moveClearanceArc\` with \`margin >= 0.25\` so it visibly clears ladders, walls, ramps, and people. If it is carried/hauled, rest it ON the surface with \`surfaceHeight\` instead of floating or clipping through steps.
+- Anything thrown, launched, or falling follows gravity: \`projectile\` / \`ballistic\` / \`dropOffset\` (accelerating fall, impact at contact). Never easeOut a falling object (it floats) and never easeInOut a throw/swing (it decelerates at release — use \`launchEase\` / \`easeIn\` so it is fastest at release).
+- Contact: an object's centre never goes below \`groundY + halfHeight\` (use \`clampToGround\`); stacked/landed objects stop AT their slot and settle (\`impactPulse\` squash), they do not sink through what is under them; build stacks bottom-layer-first. Rubble/debris lands, bounces once at most, and stops — no endless spinning or sliding.
+- Anticipation before character/machine actions (\`anticipate\`), overshoot/settle when things arrive (\`settle\`), follow-through on swings. Wheels rotate by distance/radius; walking bodies move at \`strideSpeed\`; oars, arms, and legs pivot at their joints (the prefabs already do).
+- Add a contact shadow under every moving object/character that leaves the ground, and keep every motion a pure function of \`localT\` / \`p\` (no Math.random, no accumulated state) so scrubbing and export match.
 
 9:16 VERTICAL FRAMING: Keep objects within \`x: [-3.2, 3.2]\`, \`y: [0, 5.8]\`, and camera \`z: 11 to 15\`.
 
@@ -835,11 +1285,15 @@ const SHOWCASE_SCRIPTS = {
         group.add(TK.mesh.human('#f59e0b', 0.78).translateX(-2.8));
         group.add(TK.mesh.human('#38bdf8', 0.78).translateX(2.4));
         group.add(TK.ui.label("2,500 KG PER STONE", [0, 3.6, 0], "#facc15", "CARVED WITH COPPER TOOLS", 1.1));
+        const blockShadow = TK.motion.groundShadow(block, { radius: 1.7, opacity: 0.4 });
         return (localT, p) => {
-          const lift = Math.sin(p * Math.PI) * 0.25;
-          block.position.y = 0.85 + lift;
-          block.rotation.z = -lift * 0.35;
-          lever.rotation.z = 1.25 + lift * 0.5;
+          // Lever the block up on one bottom edge: the pivot edge stays in
+          // contact with the plinth at every tilt angle (no sinking/floating).
+          const tilt = Math.sin(p * Math.PI) * 0.16;
+          block.rotation.z = -tilt;
+          block.position.y = TK.motion.edgePivotY(1.3, 0.8, tilt, 0.05);
+          lever.rotation.z = 1.25 + tilt * 1.4;
+          blockShadow.userData.update(0);
         };
       }
     },
@@ -868,7 +1322,9 @@ const SHOWCASE_SCRIPTS = {
         rig.add(TK.ui.arrow3D([-2.1, 1.5, 0], [-0.4, 1.5, 0], "#22c55e"));
         group.add(TK.ui.label("WET SAND = -50% FRICTION", [0, 3.7, 0], "#38bdf8", "WOODEN SLEDGE HAULING"));
         return (localT, p) => {
-          rig.position.x = TK.lerp(-2.2, 1.1, p);
+          // Haul starts/stops gradually (heavy load), with a small settle bob.
+          rig.position.x = TK.lerp(-2.2, 1.1, TK.easeInOut(p));
+          rig.position.y = Math.abs(Math.sin(localT * 7)) * 0.015;
           workers.forEach((w, i) => w.userData.walk(localT + i * 0.3, 7));
         };
       }
@@ -883,10 +1339,22 @@ const SHOWCASE_SCRIPTS = {
         group.add(TK.mesh.stairs(2.2, 3.8, 6.5, 10, TK.mat.stone('#c29b61'), [0, 0, 0]).rotateY(Math.PI / 2));
         const stone = TK.mesh.box(1.1, 0.75, 0.9, TK.mat.stone('#facc15'), [-2.5, 0.8, 0]);
         group.add(stone);
+        const stoneShadow = TK.motion.groundShadow(stone, { radius: 0.85, opacity: 0.42 });
         group.add(TK.ui.arrow3D([-2.5, 1.4, 1.2], [2.4, 4.2, 1.2], "#facc15"));
         group.add(TK.ui.label("INCLINED RAMP SYSTEM", [0, 5.2, 0], "#facc15", "7 DEGREE SLOPE GRADE"));
+        // Stair surface profile (10 steps over x in [-3.25, 3.25], top 3.8).
+        // The stone rests ON the highest step under its footprint at every
+        // x, so it can never pass through the ramp/stairs.
+        const rampProfile = (x) => {
+          const u = TK.clamp((x + 3.25) / 6.5, 0, 0.999);
+          return (Math.floor(u * 10) + 1) * 0.38;
+        };
         return (localT, p) => {
-          stone.position.set(TK.lerp(-2.6, 2.4, p), TK.lerp(0.6, 4.1, p), 0);
+          const x = TK.lerp(-2.6, 2.4, TK.easeInOut(p));
+          const surfaceY = TK.motion.surfaceHeight(rampProfile, x, 0.55);
+          stone.position.set(x, surfaceY + 0.375, 0);
+          stone.rotation.z = -0.1;
+          stoneShadow.userData.update(surfaceY);
         };
       }
     },
@@ -973,7 +1441,11 @@ const SHOWCASE_SCRIPTS = {
         group.add(horse);
         group.add(TK.mesh.human('#ef4444', 0.65, true).translateX(2.9).translateZ(1.8));
         group.add(TK.ui.dimensionLine([-3.2, 0.1, 2.0], [-3.2, 5.9, 2.0], "10.5M TALL", "#facc15"));
-        return (localT, p) => { horse.position.x = TK.lerp(-1.1, 0.4, p); };
+        return (localT, p) => {
+          const x = TK.lerp(-1.1, 0.4, TK.easeInOut(p));
+          horse.position.x = x;
+          horse.userData.wheels.forEach(w => { w.rotation.z = -(x + 1.1) / horse.userData.wheelRadius; });
+        };
       }
     },
     {
@@ -1036,18 +1508,26 @@ const SHOWCASE_SCRIPTS = {
         const boulder = TK.mesh.sphere(0.56, TK.mat.glow('#f97316', 1.6), [-8, 4, 0], 20);
         const smoke = TK.fx.smoke([1.5, 1.5, 0], 1.5);
         group.add(wall, boulder, smoke);
+        const boulderShadow = TK.motion.groundShadow(boulder, { radius: 0.75, opacity: 0.45 });
         group.add(TK.ui.label("200 KM/H IMPACT", [0.8, 5.5, 0], "#ef4444", "90 KG STONE BOULDER"));
+        // Wall face is at x = 1.5 - 0.375 = 1.125; with radius 0.56 the
+        // boulder's centre stops at x = 0.565 on contact, then drops,
+        // bounces once and rolls to a stop at the wall base.
+        const impactPoint = [0.565, 2.3, 0];
         return (localT, p) => {
           wall.userData.animateImpact(p, 0.35);
           smoke.visible = p > 0.35;
           if (p > 0.35) smoke.userData.update(localT);
           if (p < 0.35) {
             const fp = p / 0.35;
-            boulder.position.set(TK.lerp(-9.0, 1.1, fp), TK.lerp(4.6, 2.3, fp) + Math.sin(fp * Math.PI) * 1.3, 0);
+            boulder.position.copy(TK.motion.projectile([-9.0, 4.6, 0], impactPoint, fp, { height: 1.3 }));
           } else {
             const dt = (p - 0.35) * 2.6;
-            boulder.position.set(1.1 + dt * 3.0, Math.max(0.56, 2.3 + dt * 0.5 - 4.9 * dt * dt), 0);
+            const flight = TK.motion.ballistic(impactPoint, [0.9, -0.6, 0], dt, { radius: 0.56, bounce: 0.3 });
+            boulder.position.copy(flight.position);
           }
+          boulder.rotation.z = -(boulder.position.x + 9.0) / 0.56;
+          boulderShadow.userData.update(0);
         };
       }
     }
@@ -1127,6 +1607,11 @@ let uploadedAudioBuffer = null;
 
 let isPlaying = false;
 let currentTime = 0;
+// Shot-local clock for GLB animation mixers: set by renderFrameAtTime so a
+// model animates from its own shot's start (scrub/export safe), not from
+// global timeline time.
+let shotLocalTime = 0;
+let shotLocalGroup = null;
 let lastRafTime = 0;
 let liveAudioCtx = null;
 let liveVoiceNode = null;
@@ -1167,6 +1652,8 @@ sunLight.shadow.camera.right = d;
 sunLight.shadow.camera.top = d;
 sunLight.shadow.camera.bottom = -d;
 sunLight.shadow.bias = -0.0005;
+sunLight.shadow.normalBias = 0.03;
+sunLight.shadow.radius = 3;
 threeScene.add(sunLight);
 
 const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.65);
@@ -1379,6 +1866,8 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
   targetCtx.fillRect(0, 0, W, H);
 
   timeline.forEach((s, i) => { s.group.visible = (i === active.index); });
+  shotLocalTime = localT;
+  shotLocalGroup = active.group;
   if (typeof active.updateFn === 'function') {
     active.updateFn(localT, p, THREE, TK, camera);
   }
@@ -1388,7 +1877,7 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
   const cp = TK.easeInOut(p);
 
   let cx = TK.lerp(from[0], to[0], cp);
-  let cy = TK.lerp(from[1], to[1], cp);
+  let cy = TK.lerp(from[1], to[1], cp) + Math.sin(cp * Math.PI) * (camSpec.arc || 0);
   let cz = TK.lerp(from[2], to[2], cp);
 
   if (typeof camSpec.shakeAt === 'number') {
@@ -2034,9 +2523,9 @@ TK.gltf = {
         const mixer = new THREE.AnimationMixer(model);
         const clip = (opts.anim && THREE.AnimationClip.findByName(gltf.animations, opts.anim)) || gltf.animations[0];
         mixer.clipAction(clip).play();
-        const entry = { mixer, speed: opts.speed || 1, holder };
+        const entry = { mixer, speed: opts.speed || 1, startAt: opts.startAt || 0, offset: opts.offset || 0, holder };
         TK.gltf._mixers.push(entry);
-        holder.userData.setTime = (t) => mixer.setTime(t * entry.speed);
+        holder.userData.setTime = (t) => mixer.setTime(Math.max(0, t - entry.startAt) * entry.speed + entry.offset);
       }
       renderPreview();
     };
@@ -2078,8 +2567,15 @@ camera.lookAt = function(x, y, z) {
     offset.y = Math.max(0.4, offset.y + orbitPitch * 4);
     camera.position.copy(target).add(offset);
   }
+  // GLB animation runs on shot-local time for models inside the active
+  // shot only. (Was: global currentTime for anything with a visible parent,
+  // so a model in shot 5 started mid-animation and stale mixers from a
+  // previous project kept updating.) Export calls renderFrameAtTime per
+  // frame, which sets shotLocalTime/shotLocalGroup before this runs.
   TK.gltf._mixers.forEach(m => {
-    if (m.holder.parent && m.holder.parent.visible) m.mixer.setTime(currentTime * m.speed);
+    let node = m.holder, inActiveShot = false;
+    while (node) { if (node === shotLocalGroup) { inActiveShot = true; break; } node = node.parent; }
+    if (inActiveShot) m.mixer.setTime(Math.max(0, shotLocalTime - (m.startAt || 0)) * m.speed + (m.offset || 0));
   });
   return _origLookAt(target.x, target.y, target.z);
 };

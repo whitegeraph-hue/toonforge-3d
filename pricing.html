@@ -20,11 +20,13 @@
     .price-num span { font-size: 15px; color: var(--muted); font-weight: 500; }
     .feat-list { list-style: none; padding: 0; margin: 18px 0 24px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #cbd5e1; flex: 1; }
     .feat-list li::before { content: "✓ "; color: var(--success); font-weight: 800; margin-right: 6px; }
+    .price-note { font-size: 13.5px; color: var(--muted); margin: 2px 0 12px; min-height: 20px; }
+    .price-note strong { color: var(--accent); }
   </style>
 </head>
 <body>
   <div class="promo-bar" id="promoBanner">
-    🎉 Creator Promo: Toggle code <strong>REACHMORA</strong> below for <strong>40% OFF</strong> your first month — or use <a href="./index.html#studio" style="text-decoration:underline;">Toon Studio 3D</a> 100% Free forever!
+    🎉 Creator Promo: Toggle code <strong>TOONFORGE</strong> below for up to <strong data-promo-max>79.17% OFF</strong> your first month — or use <a href="./index.html#studio" style="text-decoration:underline;">Toon Studio 3D</a> 100% Free forever!
   </div>
 
   <nav class="navbar">
@@ -59,7 +61,7 @@
         </div>
         <label class="control" style="padding:7px 14px;border-radius:999px;cursor:pointer;">
           <input id="promoToggle" type="checkbox" style="margin-right:8px;" />
-          <span>Apply 40% Promo Code (<strong>REACHMORA</strong>)</span>
+          <span>Apply first-month promo code (<strong data-coupon>TOONFORGE</strong>)</span>
         </label>
       </div>
     </div>
@@ -71,7 +73,8 @@
       <div class="price-card">
         <h3>Starter</h3>
         <p class="hint" style="margin:0;">For creators testing the waters.</p>
-        <div class="price-num" data-base="39">$39<span>/mo</span></div>
+        <div class="price-num" data-plan="starter">$4.00<span>/mo</span></div>
+        <p class="price-note" data-plan-note="starter"><strong>$0.99 first month</strong> with TOONFORGE — 75.25% off</p>
         <div class="tag" style="align-self:flex-start;">3,000 fresh credits / 30 days</div>
         <ul class="feat-list">
           <li>Up to ~200 Word Quiz videos or ~25 Animated History Shorts/mo</li>
@@ -88,7 +91,8 @@
         <div class="pop-tag">MOST POPULAR</div>
         <h3>Creator</h3>
         <p class="hint" style="margin:0;">For channels posting daily Shorts &amp; Reels.</p>
-        <div class="price-num" data-base="79">$79<span>/mo</span></div>
+        <div class="price-num" data-plan="creator">$6.00<span>/mo</span></div>
+        <p class="price-note" data-plan-note="creator"><strong>$1.25 first month</strong> with TOONFORGE — 79.17% off</p>
         <div class="tag" style="align-self:flex-start;color:#facc15;border-color:#facc15;">6,000 fresh credits / 30 days</div>
         <ul class="feat-list">
           <li>Up to ~50 Animated History or Ink Legends Shorts/mo</li>
@@ -104,7 +108,8 @@
       <div class="price-card">
         <h3>Pro</h3>
         <p class="hint" style="margin:0;">For multi-channel faceless agencies.</p>
-        <div class="price-num" data-base="129">$129<span>/mo</span></div>
+        <div class="price-num" data-plan="pro">$13.00<span>/mo</span></div>
+        <p class="price-note" data-plan-note="pro"><strong>$3.25 first month</strong> with TOONFORGE — 75.00% off</p>
         <div class="tag" style="align-self:flex-start;">10,000 fresh credits / 30 days</div>
         <ul class="feat-list">
           <li>10,000 monthly credits across all templates</li>
@@ -131,14 +136,14 @@
     <!-- AFFILIATES -->
     <section id="affiliates" class="card" style="margin-bottom:36px;">
       <div class="card-head" style="flex-wrap:wrap;">
-        <h2><span class="step-badge">★</span> Creator Affiliate Program — Give 40% Off, Earn 30% Recurring</h2>
+        <h2><span class="step-badge">★</span> Creator Affiliate Program — Give a First-Month Discount, Earn 30% Recurring</h2>
         <span class="tag">Instant Referral Link</span>
       </div>
       <p class="hint">
-        Share your custom referral link with your audience. When they visit your link, a <strong>40% first-month discount</strong> is applied automatically, and you earn 30% recurring commission on every subscription.
+        Share your custom referral link with your audience. When they visit your link, the <strong>first-month promo price</strong> (up to <span data-promo-max>79.17% off</span>, depending on plan) is applied automatically, and you earn 30% recurring commission on every subscription.
       </p>
       <div class="topic-row" style="margin-bottom:0;">
-        <input id="affCodeInput" type="text" placeholder="Type your creator handle (e.g. REACHMORA)" />
+        <input id="affCodeInput" type="text" placeholder="Type your creator handle (e.g. TOONFORGE)" />
         <button id="genAffBtn" class="btn btn-primary">Copy Referral Link</button>
       </div>
       <div id="affStatus" class="status"></div>
@@ -178,24 +183,94 @@
   </footer>
 
   <script>
+    // ============================================================
+    // PRICING CONFIG — single place to change every price.
+    // All displayed prices and percentages below are derived
+    // from this object; edit a number here and the page follows.
+    //
+    // Pro follows MoraViral's Starter-to-Pro ratio, as chosen by
+    // Mohamed: base $13, first month $3.25 (75.00% off).
+    // ============================================================
+    const PRICING_CONFIG = {
+      coupon: 'TOONFORGE',
+      yearlyDiscount: 0.20, // 20% off the regular monthly price, billed yearly
+      plans: {
+        starter: { base: 4,  firstMonth: 0.99 }, // 75.25% off first month
+        creator: { base: 6,  firstMonth: 1.25 }, // 79.17% off first month
+        pro:     { base: 13, firstMonth: 3.25 }, // 75.00% off first month
+      },
+    };
+
+    const money = (n) => '$' + n.toFixed(2);
+    const pctOff = (plan) => ((1 - plan.firstMonth / plan.base) * 100).toFixed(2) + '%';
+    const yearlyMonthly = (plan) => plan.base * (1 - PRICING_CONFIG.yearlyDiscount);
+
     const btnMonthly = document.getElementById('btnMonthly');
     const btnYearly = document.getElementById('btnYearly');
     const promoToggle = document.getElementById('promoToggle');
     let isYearly = false;
 
-    // Auto-apply referral code if URL has ?ref=CODE
-    const urlRef = new URLSearchParams(location.search).get('ref');
+    // Fill coupon / "up to X% off" copy from config.
+    const maxPct = Math.max(...Object.values(PRICING_CONFIG.plans).map(
+      (plan) => (1 - plan.firstMonth / plan.base) * 100)).toFixed(2) + '%';
+    document.querySelectorAll('[data-coupon]').forEach((el) => { el.textContent = PRICING_CONFIG.coupon; });
+    document.querySelectorAll('[data-promo-max]').forEach((el) => { el.textContent = maxPct + ' OFF'; });
+
+    // Auto-apply referral code if URL has ?ref=CODE.
+    // The ref value is untrusted: sanitize it and insert it only
+    // via textContent / DOM nodes, never innerHTML.
+    const rawRef = new URLSearchParams(location.search).get('ref') || '';
+    const urlRef = rawRef.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
     if (urlRef) {
       promoToggle.checked = true;
-      document.getElementById('promoBanner').innerHTML = `🎉 Referral code <strong>${urlRef.toUpperCase()}</strong> applied! You get <strong>40% OFF</strong> your first month.`;
+      const banner = document.getElementById('promoBanner');
+      const codeEl = document.createElement('strong');
+      codeEl.textContent = urlRef;
+      const offEl = document.createElement('strong');
+      offEl.textContent = 'up to ' + maxPct + ' OFF';
+      banner.replaceChildren(
+        document.createTextNode('\u{1F389} Referral code '),
+        codeEl,
+        document.createTextNode(' applied! You get '),
+        offEl,
+        document.createTextNode(' your first month.')
+      );
     }
 
     function updatePrices() {
-      document.querySelectorAll('.price-num').forEach(el => {
-        const base = Number(el.dataset.base);
-        let price = isYearly ? Math.round(base * 0.8) : base;
-        if (promoToggle.checked) price = Math.round(price * 0.6);
-        el.innerHTML = `$${price}<span>/mo${promoToggle.checked ? ' (40% OFF)' : isYearly ? ' (billed yearly)' : ''}</span>`;
+      document.querySelectorAll('.price-num[data-plan]').forEach((el) => {
+        const plan = PRICING_CONFIG.plans[el.dataset.plan];
+        if (!plan) return;
+        const note = document.querySelector('[data-plan-note="' + el.dataset.plan + '"]');
+        let price, suffix, noteStrong, noteRest;
+        if (promoToggle.checked) {
+          // Promo = this plan's first-month offer price (not a flat %,
+          // and not stacked on the yearly discount).
+          price = plan.firstMonth;
+          suffix = '/ first month (' + pctOff(plan) + ' OFF)';
+          noteStrong = money(plan.firstMonth) + ' first month';
+          noteRest = ' with ' + PRICING_CONFIG.coupon + ' \u2014 ' + pctOff(plan) + ' off, then '
+            + money(isYearly ? yearlyMonthly(plan) : plan.base) + '/mo'
+            + (isYearly ? ' billed yearly' : '');
+        } else if (isYearly) {
+          price = yearlyMonthly(plan);
+          suffix = '/mo (billed yearly)';
+          noteStrong = money(plan.firstMonth) + ' first month';
+          noteRest = ' with ' + PRICING_CONFIG.coupon + ' \u2014 ' + pctOff(plan) + ' off';
+        } else {
+          price = plan.base;
+          suffix = '/mo';
+          noteStrong = money(plan.firstMonth) + ' first month';
+          noteRest = ' with ' + PRICING_CONFIG.coupon + ' \u2014 ' + pctOff(plan) + ' off';
+        }
+        const suffixEl = document.createElement('span');
+        suffixEl.textContent = suffix;
+        el.replaceChildren(document.createTextNode(money(price)), suffixEl);
+        if (note) {
+          const strong = document.createElement('strong');
+          strong.textContent = noteStrong;
+          note.replaceChildren(strong, document.createTextNode(noteRest));
+        }
       });
     }
 
@@ -217,12 +292,12 @@
     updatePrices();
 
     document.getElementById('genAffBtn').addEventListener('click', async () => {
-      const code = (document.getElementById('affCodeInput').value || 'CREATOR40').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const link = `${location.origin}${location.pathname}?ref=${code}`;
+      const code = (document.getElementById('affCodeInput').value || PRICING_CONFIG.coupon).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const link = location.origin + location.pathname + '?ref=' + encodeURIComponent(code);
       await navigator.clipboard.writeText(link);
       const st = document.getElementById('affStatus');
       st.className = 'status ok';
-      st.textContent = `Copied referral link: ${link}`;
+      st.textContent = 'Copied referral link: ' + link;
     });
   </script>
 </body>
