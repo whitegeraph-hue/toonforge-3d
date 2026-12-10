@@ -22,6 +22,8 @@
     .tpl-card p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
     .meta-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .meta-pills span { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #0c101b; border: 1px solid var(--border); color: #cbd5e1; }
+    .tpl-preview { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 12px; background: #0b1120; }
+    .tpl-credits { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin: -8px 0 24px; }
   </style>
 </head>
 <body>
@@ -43,10 +45,10 @@
 
   <header class="hero" style="padding: 34px 0 18px;">
     <div class="container hero-inner">
-      <div class="pill">Powered by GLTFLoader (.glb) • Rough.js • GSAP • kaomei/stickman-video-director</div>
+      <div class="pill">Powered by GLTFLoader (.glb) • Rough.js • GSAP • hand-drawn canvas art</div>
       <h1>Open-Source <span class="gradient-text">3D &amp; Stickman Engines</span></h1>
       <p class="hero-sub">
-        Real streamed <code>.glb</code> 3D models with skeletal animation, authentic <strong>Rough.js + GSAP</strong> hand-drawn ink &amp; stickman kinematics, and the <strong>kaomei</strong> open-source director prompts.
+        Real streamed <code>.glb</code> 3D models with skeletal animation, authentic <strong>Rough.js + GSAP</strong> hand-drawn ink &amp; stickman kinematics, and hand-drawn director prompts.
       </p>
     </div>
   </header>
@@ -54,6 +56,7 @@
   <section class="container">
     <div class="tpl-grid">
       <div class="tpl-card active" data-tpl="glb-3d">
+        <canvas class="tpl-preview" width="270" height="480" data-preview="glb-3d" role="img" aria-label="Preview poster for Real .GLB 3D Models: a geometric robot on a spotlight podium"></canvas>
         <div class="tpl-badge">Three.js GLTFLoader + RoomEnvironment</div>
         <h3>Real .GLB 3D Models &amp; Characters</h3>
         <p>Streams real rigged &amp; textured <code>.glb</code> 3D models (Soldier, Expressive Robot, Galloping Horse, Fox, Sci-Fi Helmet, Lantern, Car) from GitHub CDNs.</p>
@@ -61,26 +64,46 @@
       </div>
 
       <div class="tpl-card" data-tpl="stickman-rough">
-        <div class="tpl-badge">kaomei/stickman-video-director + Rough.js</div>
+        <canvas class="tpl-preview" width="270" height="480" data-preview="stickman-rough" role="img" aria-label="Preview poster for Rough.js Stickman Director: parchment whiteboard stick figure pointing at a sketchy cupboard"></canvas>
+        <div class="tpl-badge">Style 2 · Parchment Whiteboard Stroke-Draw</div>
         <h3>Rough.js Stickman Director</h3>
-        <p>Uses open-source <strong>Rough.js</strong> hand-drawn sketchy ink &amp; hachure shading + <strong>GSAP</strong> kinematics across kaomei's A1/A2/A3 stickman styles.</p>
-        <div class="meta-pills"><span>Rough.js Ink</span><span>20 Stickman Styles</span></div>
+        <p>Warm parchment, sketchy Rough.js ink that <strong>draws itself in</strong>, a walking stick figure with planted feet pointing at hachure props. Preset A1 (A2 = blueprint variant).</p>
+        <div class="meta-pills"><span>Stroke-Draw Reveal</span><span>Walk + Point</span></div>
       </div>
 
       <div class="tpl-card" data-tpl="ink-noir">
-        <div class="tpl-badge">Rough.js Cross-Hatch + 3D Embers</div>
+        <canvas class="tpl-preview" width="270" height="480" data-preview="ink-noir" role="img" aria-label="Preview poster for Hand-Drawn Ink Legends: silhouetted swordsman with amber rim light, halftone dots and rising embers under a big moon"></canvas>
+        <div class="tpl-badge">Style 3 · Graphic-Novel Ink Noir</div>
         <h3>Hand-Drawn Ink Legends</h3>
-        <p>Combines 3D volumetric fire embers with Rough.js cross-hatched comic ink illustrations in deep midnight blue &amp; burning amber.</p>
-        <div class="meta-pills"><span>Sketchy Hachure</span><span>Blue &amp; Amber</span></div>
+        <p>Near-black silhouette hero with amber rim light, halftone dots, rising embers, sword-slash lunges and fast stepped zoom cuts. Preset A3.</p>
+        <div class="meta-pills"><span>Halftone + Embers</span><span>Slash Lunges</span></div>
       </div>
 
       <div class="tpl-card" data-tpl="glb-quiz">
+        <canvas class="tpl-preview" width="270" height="480" data-preview="glb-quiz" role="img" aria-label="Preview poster for 3D .GLB Mystery Quiz: a glowing lantern under a spotlight with a 3-2-1 countdown ring"></canvas>
         <div class="tpl-badge">Real .GLB 3D + 3-2-1 Timer</div>
         <h3>3D .GLB Mystery Quiz</h3>
         <p>Rotates real PBR <code>.glb</code> 3D models &amp; beveled tools on a spotlight podium with a ticking 3-2-1 ring and 22-language reveal card.</p>
         <div class="meta-pills"><span>PBR .GLB Assets</span><span>Bass-Drop SFX</span></div>
       </div>
+
+      <div class="tpl-card" data-tpl="whiteboard-explainer">
+        <canvas class="tpl-preview" width="270" height="480" data-preview="whiteboard-explainer" role="img" aria-label="Preview poster for Whiteboard Explainer: a marker-drawn lightbulb diagram building stroke by stroke on a clean white board"></canvas>
+        <div class="tpl-badge">New · Whiteboard Explainer</div>
+        <h3>Whiteboard Explainer</h3>
+        <p>Clean marker diagrams that build stroke by stroke — lightbulb, flow boxes and growth curve — with a presenter pointing at each step. Preset A4.</p>
+        <div class="meta-pills"><span>Marker Draw-On</span><span>Diagrams</span></div>
+      </div>
+
+      <div class="tpl-card" data-tpl="kinetic-data">
+        <canvas class="tpl-preview" width="270" height="480" data-preview="kinetic-data" role="img" aria-label="Preview poster for Kinetic Type and Data Story: huge slamming words beside a count-up percentage stat and data bars"></canvas>
+        <div class="tpl-badge">New · Kinetic Type / Data Story</div>
+        <h3>Kinetic Type &amp; Data Story</h3>
+        <p>Huge words slam in one by one next to count-up stats and staggered data bars. Built for numbers people screenshot. Preset A5.</p>
+        <div class="meta-pills"><span>Word Slams</span><span>Count-Up Stats</span></div>
+      </div>
     </div>
+    <p class="tpl-credits">Template formats are original ToonForge canvas code, inspired by open-source viral-format projects — no third-party code or assets are copied: Motion Canvas (MIT), Revideo (MIT), HyperFrames (Apache-2.0) and Manim (MIT). Poster previews above are rendered by each template&rsquo;s own renderer.</p>
 
     <main class="studio-layout" style="padding-left:0;padding-right:0;">
       <div class="studio-left">
@@ -96,9 +119,11 @@
             <label class="control">
               <span>Visual Style Preset</span>
               <select id="stylePreset">
-                <option value="A1" selected>A1 · Classic Parchment / Studio</option>
-                <option value="A2">A2 · Midnight Blueprint &amp; Neon</option>
-                <option value="A3">A3 · Amber Fire &amp; Dark Ink</option>
+                <option value="A1" selected>A1 · Parchment Whiteboard (Stickman)</option>
+                <option value="A2">A2 · Midnight Blueprint (Stickman variant)</option>
+                <option value="A3">A3 · Graphic-Novel Ink Noir (halftone/embers)</option>
+                <option value="A4">A4 · Clean Whiteboard Marker</option>
+                <option value="A5">A5 · Kinetic Type / Data Navy</option>
               </select>
             </label>
             <label class="control">
@@ -330,103 +355,801 @@
     };
 
     // ========================================================================
-    // 2. ROUGH.JS + KAOMEI/STICKMAN-VIDEO-DIRECTOR HAND-DRAWN RENDERER
+    // 2. 2D RENDERERS — each template family has its OWN renderer, palette,
+    //    props and motion language. All deterministic (seeded, time-driven,
+    //    no Math.random, no external assets) and resolution-independent:
+    //    coordinates are authored at 720x1280 and scaled by S = W/720, so
+    //    the same code renders card posters (270x480), preview (720x1280)
+    //    and export (1080x1920).
+    //    Motion toolkit: anticipation (wind-up before an action),
+    //    squash & stretch on landings, a real gait cycle (stance foot
+    //    planted and travelling backwards, swing foot lifting in an arc),
+    //    prop interaction timed to the character, and per-shot tempo /
+    //    entrance variation instead of one sine bounce for everything.
     // ========================================================================
-    function drawRoughStickmanScene(ctx, rc, W, H, shot, localT, p) {
-      const style = document.getElementById('stylePreset').value;
-      const isDark = (style !== 'A1') || (currentTpl === 'ink-noir');
-      const bg = isDark ? (style === 'A3' || currentTpl === 'ink-noir' ? '#090a10' : '#0b1120') : '#f6f1e3';
-      const ink = isDark ? '#f8fafc' : '#1e293b';
-      const accent = (style === 'A3' || currentTpl === 'ink-noir') ? '#f97316' : '#eab308';
+    // Shrink a font until its text fits maxWidth, so poster/badge text can
+    // never crop at the canvas or box edge whatever font is available.
+    function fitFont(ctx, text, weight, size, family, maxWidth) {
+      let px = size;
+      ctx.font = `${weight} ${px}px ${family}`;
+      const w = ctx.measureText(String(text)).width;
+      if (w > maxWidth && w > 0) { px = Math.max(8, px * maxWidth / w); ctx.font = `${weight} ${px}px ${family}`; }
+      return ctx.font;
+    }
+    const clamp01 = (v) => Math.min(1, Math.max(0, v));
+    const seg = (p, a, b) => clamp01((p - a) / (b - a));
+    const lerpN = (a, b, t) => a + (b - a) * t;
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+    const easeInOutCubic = (t) => { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+    const easeOutBack = (t, s = 1.70158) => { t = clamp01(t); return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2); };
+    const seeded = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
+    // ---- Hand-drawn art system -------------------------------------------
+    // Quality here is restraint, not effects: rough crayon line that boils
+    // gently, visible grain, limited palettes, negative space, long holds
+    // and pose acting. Everything is deterministic in localT so preview and
+    // export frames match.
+    const HAND_FONT = '"Segoe Print","Bradley Hand","Comic Sans MS","Chalkboard SE",cursive';
+    const boilFrame = (localT) => Math.floor(localT * 8); // line boil at 8fps
+    const jitter = (seed, amt) => (seeded(seed) - 0.5) * 2 * amt;
 
-      // Subtle paper grid or amber fire glow
-      if (isDark) {
-        const g = ctx.createRadialGradient(W / 2, H * 0.48, 20, W / 2, H * 0.48, W * 0.65);
-        g.addColorStop(0, currentTpl === 'ink-noir' ? 'rgba(249, 115, 22, 0.25)' : 'rgba(56, 189, 248, 0.16)');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, W, H);
+    // Paper grain: sparse speckles + a few fibres, seeded so it never swims.
+    function paperGrain(ctx, W, H, S, color, alpha, seedBase = 7) {
+      ctx.save(); ctx.fillStyle = color;
+      const n = Math.round(420 * (W / 720));
+      for (let i = 0; i < n; i++) {
+        ctx.globalAlpha = alpha * (0.35 + seeded(seedBase + i * 3) * 0.65);
+        const r = (0.7 + seeded(seedBase + i * 5) * 1.7) * S;
+        ctx.beginPath(); ctx.arc(seeded(seedBase + i * 11) * W, seeded(seedBase + i * 13) * H, r, 0, Math.PI * 2); ctx.fill();
       }
+      ctx.globalAlpha = alpha * 0.8; ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, S);
+      for (let i = 0; i < 26; i++) {
+        const x = seeded(seedBase + i * 17) * W, y = seeded(seedBase + i * 19) * H, a = seeded(seedBase + i * 23) * Math.PI;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 14 * S, y + Math.sin(a) * 14 * S); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Crayon stroke through points: 3 offset passes, broken alpha, boil.
+    function crayonLine(ctx, pts, color, width, S, localT, seed = 1) {
+      const bf = boilFrame(localT);
+      ctx.save(); ctx.strokeStyle = color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let pass = 0; pass < 3; pass++) {
+        ctx.globalAlpha = pass === 0 ? 0.92 : 0.34;
+        ctx.lineWidth = width * (pass === 0 ? 1 : 0.62);
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => {
+          const jx = jitter(seed + bf * 131 + pass * 17 + i * 7, 1.6 * S);
+          const jy = jitter(seed + bf * 137 + pass * 19 + i * 11, 1.6 * S);
+          i === 0 ? ctx.moveTo(x + jx, y + jy) : ctx.lineTo(x + jx, y + jy);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    function crayonCircle(ctx, cx, cy, r, color, width, S, localT, seed = 1, arc = Math.PI * 2) {
+      const pts = [], steps = 26;
+      for (let i = 0; i <= steps; i++) {
+        const a = -Math.PI / 2 + (i / steps) * arc;
+        const rr = r * (1 + jitter(seed + i * 3, 0.018));
+        pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+      }
+      crayonLine(ctx, pts, color, width, S, localT, seed);
+    }
+    // Grain clipped inside a rect: crayon fill texture over flat colour.
+    function grainIn(ctx, x, y, w, h, color, S, seed = 3) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      ctx.fillStyle = color;
+      const n = Math.max(24, Math.round(w * h / (2600 * S * S)));
+      for (let i = 0; i < n; i++) {
+        ctx.globalAlpha = 0.10 + seeded(seed + i * 7) * 0.22;
+        ctx.beginPath();
+        ctx.arc(x + seeded(seed + i * 11) * w, y + seeded(seed + i * 13) * h, (0.8 + seeded(seed + i) * 1.8) * S, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    // Hand lettering: per-letter tilt/baseline wobble, fitted to maxWidth.
+    function handText(ctx, text, x, y, size, color, maxWidth, align = 'center') {
+      const str = String(text);
+      fitFont(ctx, str, 700, size, HAND_FONT, maxWidth);
+      const widths = [...str].map((ch) => ctx.measureText(ch).width);
+      const total = widths.reduce((a, b) => a + b, 0);
+      let cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+      ctx.save(); ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      [...str].forEach((ch, i) => {
+        ctx.save();
+        ctx.translate(cx + widths[i] / 2, y + jitter(i * 13 + str.length, size * 0.045));
+        ctx.rotate(jitter(i * 17 + 5, 0.035));
+        ctx.fillText(ch, -widths[i] / 2, 0);
+        ctx.restore();
+        cx += widths[i];
+      });
+      ctx.restore();
+      return total;
+    }
+    // A held pose: move, then actually stop. Dead zones at both ends.
+    const held = (p) => easeInOutCubic(seg(p, 0.14, 0.72));
 
-      const groundY = H * 0.66;
-      const seed = (shot.index + 1) * 17;
+    // One foot of a gait cycle: 55% stance (planted, slides +1 -> -1),
+    // 45% swing (lifts in an arc, -1 -> +1). Returns x in [-1,1], lift 0..1.
+    function gaitFoot(phase, offset) {
+      const c = (((phase + offset) % 1) + 1) % 1;
+      if (c < 0.55) return { x: lerpN(1, -1, c / 0.55), lift: 0, planted: true };
+      const q = (c - 0.55) / 0.45;
+      return { x: lerpN(-1, 1, easeInOutCubic(q)), lift: Math.sin(Math.PI * q), planted: false };
+    }
 
-      // Hand-drawn Rough.js ground line & sketchy backdrop props
-      rc.line(60, groundY, W - 60, groundY, { stroke: ink, strokeWidth: 4, roughness: 2.2, seed });
+    // Shared pose solver; each renderer draws it in its own style.
+    function figurePose(shot, localT, p) {
+      const tempo = shot.tempo || 1.6;               // steps/sec, per shot
+      const phase = localT * tempo;
+      const left = gaitFoot(phase, 0), right = gaitFoot(phase, 0.5);
+      // Landing squash: a short decaying pulse each time a foot plants.
+      const landPulse = Math.exp(-(((phase % 0.5) / 0.5)) * 6);
+      const bob = -Math.abs(Math.sin(Math.PI * phase)) * 7 + landPulse * 3;
+      // Pointing: anticipation (arm pulls back) then an overshooting point.
+      const windup = seg(p, 0.06, 0.2) * (1 - seg(p, 0.2, 0.36));
+      const point = easeOutBack(seg(p, 0.2, 0.46), 1.5); // arrives, then holds
+      const enterKind = shot.enter || ['slide', 'pop', 'hop'][shot.index % 3];
+      const enterT = seg(p, 0, 0.16);
+      return {
+        left, right, bob, tempo,
+        squashY: 1 - landPulse * 0.055, squashX: 1 + landPulse * 0.045,
+        lean: Math.sin(Math.PI * 2 * phase) * 0.045 + point * 0.06,
+        armSwing: (left.x - right.x) * 0.5,
+        point, windup,
+        blink: (localT % 3.7) < 0.09,
+        mouth: 0.35 + 0.65 * Math.abs(Math.sin(localT * 5.3) * 0.6 + Math.sin(localT * 9.1) * 0.4),
+        enterX: enterKind === 'slide' ? (1 - easeOutCubic(enterT)) * -90 : 0,
+        enterY: enterKind === 'hop' ? -Math.sin(Math.PI * clamp01(enterT)) * 26 : 0,
+        enterScale: enterKind === 'pop' ? 0.9 + 0.1 * easeOutCubic(enterT) : 1,
+        breath: Math.sin(localT * 1.7) * 0.5 + 0.5,          // slow breathing
+        headTilt: Math.sin(localT * 0.9) * 0.05 + point * 0.04,
+        weight: Math.sin(Math.PI * phase) * 5               // hips shift over stance foot
+      };
+    }
 
+    function roughLimb(rc, x1, y1, x2, y2, x3, y3, style) {
+      rc.line(x1, y1, x2, y2, style);
+      rc.line(x2, y2, x3, y3, style);
+    }
+
+    // ---- STYLE 2: parchment / blueprint whiteboard stickman (stroke-draw) --
+    function drawStickmanScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
+      const S = W / 720;
+      const preset = opts.preset || document.getElementById('stylePreset').value;
+      const blueprint = preset === 'A2';
+      const bg = blueprint ? '#12305e' : '#f6f1e3';
+      const ink = blueprint ? '#eaf4ff' : '#243044';
+      const accent = blueprint ? '#38e1ff' : '#e8930c';
+      const fillA = blueprint ? '#1d4e89' : '#c98a4b';
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      // Faint board grid
+      // Barely-there board lines: the page is mostly negative space.
+      ctx.strokeStyle = blueprint ? 'rgba(147,197,253,0.10)' : 'rgba(36,48,68,0.05)';
+      ctx.lineWidth = Math.max(1, S);
+      for (let gy = 90 * S; gy <= H; gy += 90 * S) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+      paperGrain(ctx, W, H, S, blueprint ? '#dbeafe' : '#8a6d3b', blueprint ? 0.10 : 0.16, (shot.index + 1) * 101);
+
+      const groundY = H * 0.68, seed = (shot.index + 1) * 17;
+      const pose = figurePose(shot, localT, p);
+      ctx.save();
+      // Slow push-in, different rate per shot
+      const zoom = 1 + 0.045 * easeInOutCubic(p) * (1 + (shot.index % 3) * 0.35);
+      ctx.translate(W / 2, H * 0.55); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.55);
+
+      crayonLine(ctx, [[50 * S, groundY], [W * 0.4, groundY + 3 * S], [W - 50 * S, groundY - 2 * S]], ink, 4.5 * S, S, localT, seed);
+      for (let i = 0; i < 9; i++) rc.line((80 + i * 68) * S, groundY + 6 * S, (62 + i * 68) * S, groundY + 24 * S, { stroke: ink, strokeWidth: 2.4 * S, roughness: 2, seed: seed + i });
+
+      // Props are stroke-drawn in: a left-to-right reveal with a marker tip.
+      const reveal = easeInOutCubic(seg(p, 0.04, 0.5));
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, W * (0.3 + 0.7 * reveal), H); ctx.clip();
       const propType = shot.prop || 'cupboard';
       if (propType === 'cupboard') {
-        // Rough.js hachure-shaded medieval wooden box-bed cupboard!
-        rc.rectangle(W / 2 + 40, groundY - 290, 210, 290, {
-          stroke: ink, fill: '#9a5b25', fillStyle: 'hachure', fillWeight: 3, hachureGap: 10, strokeWidth: 3.5, roughness: 2, seed: seed + 1
-        });
-        rc.rectangle(W / 2 + 55, groundY - 265, 85, 240, {
-          stroke: ink, fill: accent, fillStyle: 'cross-hatch', strokeWidth: 3, roughness: 1.8, seed: seed + 2
-        });
-      } else if (propType === 'bridge') {
-        rc.rectangle(40, groundY - 10, W - 80, 45, {
-          stroke: ink, fill: '#b45309', fillStyle: 'hachure', strokeWidth: 3.5, roughness: 2.4, seed: seed + 3
-        });
-        rc.circle(W * 0.78, H * 0.24, 130, {
-          stroke: accent, fill: accent, fillStyle: 'solid', roughness: 2.5, seed: seed + 4
-        });
+        const bx = W * 0.55, by = groundY - 300 * S, bw = 215 * S, bh = 300 * S;
+        rc.rectangle(bx, by, bw, bh, { stroke: ink, fill: fillA, fillStyle: 'hachure', fillWeight: 3 * S, hachureGap: 11 * S, strokeWidth: 3.5 * S, roughness: 2, seed: seed + 1 });
+        grainIn(ctx, bx, by, bw, bh, blueprint ? '#93c5fd' : '#7c4a21', S, seed + 3);
+        rc.line(bx, by + 78 * S, bx + bw, by + 78 * S, { stroke: ink, strokeWidth: 3 * S, roughness: 1.8, seed: seed + 5 });
+        // Door swings open as the character points at it (anticipation + overshoot)
+        const open = clamp01(easeOutBack(seg(p, 0.34, 0.66), 1.4));
+        const doorW = bw * 0.46 * (1 - open * 0.82), skew = open * 34 * S;
+        rc.polygon([[bx + 14 * S, by + 92 * S], [bx + 14 * S + doorW, by + 92 * S - skew * 0.4],
+                    [bx + 14 * S + doorW, by + bh - 14 * S + skew * 0.4], [bx + 14 * S, by + bh - 14 * S]],
+          { stroke: ink, fill: accent, fillStyle: 'cross-hatch', strokeWidth: 3 * S, roughness: 1.8, seed: seed + 2 });
+        if (open > 0.25) { // pillow + drifting Zzz once the door is open
+          rc.rectangle(bx + bw * 0.52, by + bh - 66 * S, bw * 0.4, 40 * S, { stroke: ink, fill: blueprint ? '#eaf4ff' : '#ffffff', fillStyle: 'solid', strokeWidth: 3 * S, roughness: 1.6, seed: seed + 6 });
+          ctx.fillStyle = ink; ctx.textAlign = 'center';
+          for (let i = 0; i < 3; i++) {
+            const zp = ((localT * 0.35 + i / 3) % 1);
+            ctx.globalAlpha = (1 - zp) * 0.9;
+            ctx.font = `700 ${(22 + zp * 26) * S}px ${HAND_FONT}`;
+            ctx.fillText('Z', bx + bw * 0.72 + Math.sin(localT * 2 + i * 2.1) * 10 * S, by + bh - 90 * S - zp * 110 * S);
+          }
+          ctx.globalAlpha = 1;
+        }
       } else if (propType === 'chart') {
-        [110, 190, 280].forEach((bh, bi) => {
-          const curH = bh * TK.easeOut((p - bi * 0.15) / 0.5);
-          rc.rectangle(W * 0.52 + bi * 70, groundY - curH, 52, curH, {
-            stroke: ink, fill: bi === 2 ? accent : '#38bdf8', fillStyle: 'hachure', strokeWidth: 3, seed: seed + bi
-          });
+        const baseX = W * 0.52, vals = [120, 205, 300];
+        vals.forEach((bh, bi) => {
+          const grow = easeOutBack(seg(p, 0.14 + bi * 0.16, 0.5 + bi * 0.16), 1.6);
+          const curH = Math.max(2, bh * grow) * S, bw2 = 56 * S * (1 + Math.max(0, grow - 1) * 0.7);
+          rc.rectangle(baseX + bi * 76 * S - (bw2 - 56 * S) / 2, groundY - curH, bw2, curH,
+            { stroke: ink, fill: bi === 2 ? accent : (blueprint ? '#38e1ff' : '#4aa3df'), fillStyle: 'hachure', strokeWidth: 3 * S, seed: seed + bi });
         });
+        // Trend arrow draws itself across the bar tops
+        const ap = seg(p, 0.45, 0.85), ax = baseX + 20 * S, ay = groundY - 150 * S;
+        const ex = lerpN(ax, baseX + 185 * S, easeInOutCubic(ap)), ey = lerpN(ay, groundY - 335 * S, easeInOutCubic(ap));
+        rc.line(ax, ay, ex, ey, { stroke: blueprint ? '#facc15' : '#dc2626', strokeWidth: 5 * S, roughness: 1.6, seed: seed + 8 });
+        if (ap > 0.85) rc.polygon([[ex, ey], [ex - 30 * S, ey + 4 * S], [ex - 6 * S, ey + 28 * S]], { stroke: ink, fill: '#dc2626', fillStyle: 'solid', strokeWidth: 2.5 * S, seed: seed + 9 });
+      } else { // bridge over a river, sun rays turning slowly
+        const sunX = W * 0.8, sunY = H * 0.26;
+        ctx.fillStyle = accent; ctx.globalAlpha = 0.88; ctx.beginPath(); ctx.arc(sunX, sunY, 56 * S, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+        grainIn(ctx, sunX - 58 * S, sunY - 58 * S, 116 * S, 116 * S, '#92400e', S, seed + 4);
+        crayonCircle(ctx, sunX, sunY, 58 * S, accent, 5 * S, S, localT, seed + 4);
+        for (let i = 0; i < 8; i++) {
+          const a = localT * 0.25 + i * Math.PI / 4;
+          rc.line(sunX + Math.cos(a) * 72 * S, sunY + Math.sin(a) * 72 * S, sunX + Math.cos(a) * 96 * S, sunY + Math.sin(a) * 96 * S,
+            { stroke: accent, strokeWidth: 5 * S, roughness: 1.8, seed: seed + 20 + i });
+        }
+        for (let i = 0; i < 7; i++) { // planks flex in a travelling wave
+          const px = (70 + i * 84) * S, flex = Math.sin(localT * 3.2 - i * 0.9) * 4 * S;
+          rc.rectangle(px, groundY - 16 * S + flex, 76 * S, 30 * S, { stroke: ink, fill: fillA, fillStyle: 'hachure', strokeWidth: 3 * S, roughness: 2.2, seed: seed + 30 + i });
+        }
+        ctx.strokeStyle = blueprint ? '#38e1ff' : '#4aa3df'; ctx.lineWidth = 4 * S; ctx.lineCap = 'round';
+        for (let r = 0; r < 3; r++) {
+          ctx.beginPath();
+          for (let x = 40 * S; x <= W - 40 * S; x += 14 * S) {
+            const y = groundY + (52 + r * 34) * S + Math.sin(x / (46 * S) + localT * (2.4 + r * 0.7)) * 6 * S;
+            x === 40 * S ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      if (reveal < 1) { // marker tip riding the reveal edge
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.arc(W * (0.3 + 0.7 * reveal), groundY - 300 * S + Math.sin(localT * 9) * 8 * S, 9 * S, 0, Math.PI * 2); ctx.fill();
       }
 
-      // Rough.js Expressive Stickman Character (kaomei style with hand-drawn head & GSAP limbs)
-      const cx = (shot.prop ? W * 0.34 : W * 0.5) + Math.sin(localT * 2.5) * 14;
-      const bounce = Math.abs(Math.sin(localT * 6)) * 12;
-      const headY = groundY - 255 - bounce;
-      const hipY = groundY - 105 - bounce;
-
-      // Torso & limbs
-      const stride = Math.sin(localT * 6) * 32;
-      rc.line(cx, headY + 46, cx, hipY, { stroke: ink, strokeWidth: 5, roughness: 1.8, seed: seed + 10 });
-      rc.line(cx, hipY, cx - 28 + stride, groundY, { stroke: ink, strokeWidth: 5, roughness: 1.8, seed: seed + 11 });
-      rc.line(cx, hipY, cx + 28 - stride, groundY, { stroke: ink, strokeWidth: 5, roughness: 1.8, seed: seed + 12 });
-
-      const armWave = Math.sin(localT * 7) * 28;
-      rc.line(cx, headY + 75, cx - 65, headY + 45 + armWave, { stroke: ink, strokeWidth: 4.5, roughness: 1.8, seed: seed + 13 });
-      rc.line(cx, headY + 75, cx + 75, headY + 35 - armWave, { stroke: ink, strokeWidth: 4.5, roughness: 1.8, seed: seed + 14 });
-
-      // Sketchy Hand-Drawn Head
-      rc.circle(cx, headY, 92, {
-        stroke: ink, fill: '#ffffff', fillStyle: 'solid', strokeWidth: 4.5, roughness: 2.0, seed: seed + 15
+      // Walking stick figure: planted stance foot, arcing swing foot, knees,
+      // counter-swinging arm, pointing arm, squash on each landing.
+      const cx = W * 0.3 + pose.enterX * S + pose.weight * S;
+      const hipY = groundY - 108 * S + pose.bob * S + pose.enterY * S;
+      const shoulderY = hipY - 96 * S * pose.squashY - pose.breath * 3 * S;
+      const headR = 46 * S * pose.enterScale;
+      const headX = cx + pose.lean * 120 * S, headY = shoulderY - headR - 8 * S;
+      const limb = { stroke: ink, strokeWidth: 5 * S, roughness: 1.8, seed: seed + 10 };
+      const footL = { x: cx + pose.left.x * 36 * S, y: groundY - pose.left.lift * 30 * S + pose.enterY * S };
+      const footR = { x: cx + pose.right.x * 36 * S, y: groundY - pose.right.lift * 30 * S + pose.enterY * S };
+      const knee = (f, lift) => ({ x: (cx + f.x) / 2 + (14 + lift * 22) * S, y: (hipY + f.y) / 2 });
+      roughLimb(rc, cx, hipY, knee(footL, pose.left.lift).x, knee(footL, pose.left.lift).y, footL.x, footL.y, { ...limb, seed: seed + 11 });
+      roughLimb(rc, cx, hipY, knee(footR, pose.right.lift).x, knee(footR, pose.right.lift).y, footR.x, footR.y, { ...limb, seed: seed + 12 });
+      // Simple filled shirt: one flat crayon colour block, grain over it.
+      ctx.fillStyle = blueprint ? '#38e1ff' : '#e8930c'; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.moveTo(cx - 17 * S, hipY); ctx.lineTo(headX - 15 * S, shoulderY + 6 * S);
+      ctx.lineTo(headX + 17 * S, shoulderY + 6 * S); ctx.lineTo(cx + 17 * S, hipY); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+      grainIn(ctx, cx - 18 * S, shoulderY, 36 * S, hipY - shoulderY, '#7c2d12', S, seed + 16);
+      crayonLine(ctx, [[cx, hipY], [headX, shoulderY]], ink, 5 * S, S, localT, seed + 10);
+      const handL = { x: headX - 58 * S + pose.armSwing * 34 * S, y: shoulderY + 52 * S - Math.abs(pose.armSwing) * 20 * S };
+      roughLimb(rc, headX, shoulderY + 14 * S, (headX + handL.x) / 2 - 8 * S, (shoulderY + handL.y) / 2 + 12 * S, handL.x, handL.y, { ...limb, strokeWidth: 4.5 * S, seed: seed + 13 });
+      const swingHand = { x: headX + 56 * S - pose.armSwing * 34 * S - pose.windup * 30 * S, y: shoulderY + 50 * S + pose.windup * 16 * S };
+      const pointHand = { x: headX + 104 * S, y: shoulderY - 22 * S };
+      const pt = clamp01(pose.point);
+      const handR = { x: lerpN(swingHand.x, pointHand.x, pt), y: lerpN(swingHand.y, pointHand.y, pt) };
+      roughLimb(rc, headX, shoulderY + 14 * S, (headX + handR.x) / 2, (shoulderY + handR.y) / 2 + (1 - pt) * 18 * S, handR.x, handR.y, { ...limb, strokeWidth: 4.5 * S, seed: seed + 14 });
+      ctx.fillStyle = blueprint ? '#eaf4ff' : '#fffdf4';
+      ctx.beginPath(); ctx.arc(headX, headY, headR, 0, Math.PI * 2); ctx.fill();
+      grainIn(ctx, headX - headR, headY - headR, headR * 2, headR * 2, blueprint ? '#93c5fd' : '#d6b25e', S, seed + 15);
+      crayonCircle(ctx, headX, headY, headR, ink, 4.5 * S, S, localT, seed + 15);
+      // Hair tuft + cheek: small acting details, drawn not decorated.
+      crayonLine(ctx, [[headX - 14 * S, headY - headR + 6 * S], [headX - 4 * S, headY - headR - 12 * S], [headX + 8 * S, headY - headR + 4 * S]], ink, 4 * S, S, localT, seed + 17);
+      ctx.fillStyle = 'rgba(220,90,60,0.35)';
+      ctx.beginPath(); ctx.ellipse(headX - 24 * S, headY + 14 * S, 9 * S, 6 * S, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#16213a'; ctx.fillStyle = '#16213a'; ctx.lineWidth = 4 * S; ctx.lineCap = 'round';
+      const look = pt * 6 * S;
+      [-16, 16].forEach((dx) => {
+        if (pose.blink) { ctx.beginPath(); ctx.moveTo(headX + (dx - 6) * S + look, headY - 6 * S); ctx.lineTo(headX + (dx + 6) * S + look, headY - 6 * S); ctx.stroke(); }
+        else { ctx.beginPath(); ctx.arc(headX + dx * S + look, headY - 6 * S, 6 * S, 0, Math.PI * 2); ctx.fill(); }
       });
+      ctx.beginPath(); ctx.arc(headX + look, headY + 12 * S, (8 + pose.mouth * 9) * S, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      ctx.restore();
 
-      // Eyes & expression
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath(); ctx.arc(cx - 16, headY - 6, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx + 16, headY - 6, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(cx, headY + 14, 14, 0, Math.PI); ctx.stroke();
-
-      // Rough.js Sketchy Callout Banner at Top
-      if (shot.badge) {
-        rc.rectangle(W * 0.12, H * 0.12, W * 0.76, 96, {
-          stroke: ink, fill: accent, fillStyle: 'hachure', fillWeight: 2.5, hachureGap: 8, strokeWidth: 3.5, roughness: 2, seed
-        });
-        ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
-        ctx.font = '900 36px system-ui, sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(shot.badge.toUpperCase(), W / 2, H * 0.12 + 48);
+      if (shot.badge) { // sketchy callout pops in with overshoot
+        const pop = Math.max(0.01, easeOutBack(seg(p, 0, 0.18), 1.8));
+        ctx.save(); ctx.translate(W / 2, H * 0.13); ctx.rotate(-0.012); ctx.scale(pop, pop);
+        ctx.fillStyle = blueprint ? 'rgba(234,244,255,0.96)' : 'rgba(255,253,244,0.96)';
+        ctx.beginPath(); ctx.roundRect(-W * 0.38, -46 * S, W * 0.76, 92 * S, 10 * S); ctx.fill();
+        crayonLine(ctx, [[-W * 0.38, -46 * S], [W * 0.38, -44 * S], [W * 0.38, 46 * S], [-W * 0.38, 44 * S], [-W * 0.38, -46 * S]], ink, 3.5 * S, S, localT, seed);
+        handText(ctx, shot.badge, 0, 2 * S, 40 * S, blueprint ? '#12305e' : '#b3401e', W * 0.68);
+        ctx.restore();
       }
     }
 
+    // ---- STYLE 3: graphic-novel ink noir (silhouette, halftone, embers) --
+    function drawInkNoirScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
+      const S = W / 720;
+      ctx.fillStyle = '#070a16'; ctx.fillRect(0, 0, W, H);
+      paperGrain(ctx, W, H, S, '#cbd5e1', 0.07, 500 + shot.index * 31);
+      const glow = ctx.createRadialGradient(W * 0.72, H * 0.3, 10, W * 0.72, H * 0.3, W * 0.85);
+      glow.addColorStop(0, 'rgba(249,115,22,0.34)'); glow.addColorStop(0.55, 'rgba(30,41,82,0.25)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+      // Halftone dot field, denser toward the moon
+      ctx.fillStyle = 'rgba(248,250,252,0.5)';
+      for (let row = 0; row < 11; row++) for (let col = 0; col < 9; col++) {
+        const x = (col + (row % 2) * 0.5) * 84 * S, y = row * 84 * S;
+        const d = Math.hypot(x - W * 0.72, y - H * 0.3) / W;
+        const r = Math.max(0, 5.2 - d * 5.5) * S;
+        if (r > 0.4) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+      }
+      // Slash beats drive the whole shot: crouch (anticipation) -> lunge -> recover.
+      const slashAt = [0.3, 0.64];
+      let lunge = 0, crouch = 0, slashing = 0;
+      slashAt.forEach((t0) => {
+        crouch = Math.max(crouch, seg(p, t0 - 0.14, t0 - 0.03) * (1 - seg(p, t0, t0 + 0.05)));
+        slashing = Math.max(slashing, seg(p, t0, t0 + 0.045) * (1 - seg(p, t0 + 0.1, t0 + 0.24)));
+        lunge = Math.max(lunge, easeOutBack(seg(p, t0, t0 + 0.12), 1.6) * (1 - seg(p, t0 + 0.2, t0 + 0.42)));
+      });
+      ctx.save();
+      // Fast stepped zoom cuts (not a smooth push) + impact shake on slashes
+      const zoom = p < 0.34 ? 1.0 : p < 0.67 ? 1.13 : 1.05;
+      const shake = slashing * Math.sin(localT * 95) * 3.5 * S;
+      ctx.translate(W / 2 + shake, H * 0.56); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.56);
+      // Speed lines streaming past
+      ctx.strokeStyle = 'rgba(148,184,255,0.35)'; ctx.lineCap = 'round';
+      for (let i = 0; i < (slashing > 0.05 ? 10 : 4); i++) {
+        const y = seeded(i * 3 + shot.index) * H * 0.75;
+        const x = W - (((seeded(i * 7) + localT * (0.55 + seeded(i) * 0.5)) % 1.3) * W * 1.3);
+        ctx.lineWidth = (2 + seeded(i * 11) * 3) * S;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (70 + seeded(i * 13) * 90) * S, y); ctx.stroke();
+      }
+      // Big amber moon with rough edge
+      ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(W * 0.72, H * 0.3, 125 * S, 0, Math.PI * 2); ctx.fill();
+      grainIn(ctx, W * 0.72 - 125 * S, H * 0.3 - 125 * S, 250 * S, 250 * S, '#92400e', S, 41);
+      crayonCircle(ctx, W * 0.72, H * 0.3, 125 * S, '#fbbf24', 4.5 * S, S, localT, 41 + shot.index);
+      rc.circle(W * 0.66, H * 0.26, 46 * S, { stroke: '#b45309', fill: '#d97706', fillStyle: 'hachure', strokeWidth: 2.5 * S, roughness: 2.4, seed: 43 });
+
+      const groundY = H * 0.7, propType = shot.prop || 'bridge';
+      ctx.fillStyle = '#04060f';
+      if (propType === 'chart') { // bottleneck canyon: enemy dots funnel through
+        ctx.beginPath();
+        ctx.moveTo(0, H * 0.34); ctx.lineTo(W * 0.34, groundY); ctx.lineTo(0, groundY); ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(W, H * 0.3); ctx.lineTo(W * 0.62, groundY); ctx.lineTo(W, groundY); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#f97316'; ctx.lineWidth = 3 * S;
+        ctx.beginPath(); ctx.moveTo(0, H * 0.34); ctx.lineTo(W * 0.34, groundY); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(W, H * 0.3); ctx.lineTo(W * 0.62, groundY); ctx.stroke();
+        for (let i = 0; i < 10; i++) { // queue shuffling toward the gap
+          const q = ((seeded(i * 17) + localT * 0.07) % 1);
+          const x = lerpN(W * 0.98, W * 0.55, q), y = groundY - 14 * S - Math.abs(Math.sin(localT * 6 + i * 1.7)) * 7 * S;
+          ctx.fillStyle = '#0b1120'; ctx.beginPath(); ctx.arc(x, y - 34 * S, 15 * S, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 2 * S; ctx.stroke();
+          ctx.fillStyle = '#0b1120'; ctx.fillRect(x - 13 * S, y - 20 * S, 26 * S, 22 * S);
+        }
+        ctx.fillStyle = '#04060f'; ctx.fillRect(0, groundY, W, H - groundY);
+      } else if (propType === 'cupboard') { // fortress gate instead of a cupboard
+        ctx.fillRect(W * 0.58, groundY - 330 * S, 70 * S, 330 * S);
+        ctx.fillRect(W * 0.58 + 190 * S, groundY - 330 * S, 70 * S, 330 * S);
+        ctx.fillRect(W * 0.58, groundY - 330 * S, 260 * S, 54 * S);
+        for (let i = 0; i < 5; i++) ctx.fillRect((W * 0.58) + i * 56 * S, groundY - 362 * S, 30 * S, 34 * S);
+        ctx.strokeStyle = '#f97316'; ctx.lineWidth = 3 * S;
+        ctx.strokeRect(W * 0.58, groundY - 330 * S, 260 * S, 330 * S);
+        const flap = Math.sin(localT * 7) * 10 * S; // banner flutters
+        ctx.fillStyle = '#b91c1c';
+        ctx.beginPath();
+        ctx.moveTo(W * 0.58 + 96 * S, groundY - 276 * S);
+        ctx.quadraticCurveTo(W * 0.58 + 130 * S + flap, groundY - 200 * S, W * 0.58 + 96 * S, groundY - 120 * S);
+        ctx.lineTo(W * 0.58 + 164 * S, groundY - 120 * S);
+        ctx.quadraticCurveTo(W * 0.58 + 196 * S + flap, groundY - 200 * S, W * 0.58 + 164 * S, groundY - 276 * S);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#04060f'; ctx.fillRect(0, groundY, W, H - groundY);
+      } else { // narrow bridge over a canyon
+        ctx.beginPath();
+        ctx.moveTo(0, groundY); ctx.lineTo(W * 0.3, groundY); ctx.lineTo(W * 0.42, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(W, groundY); ctx.lineTo(W * 0.72, groundY); ctx.lineTo(W * 0.6, H); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+        for (let i = 0; i < 6; i++) {
+          const px = W * 0.26 + i * W * 0.085, sag = Math.sin((i / 5) * Math.PI) * 16 * S + slashing * Math.sin(localT * 40 + i) * 2 * S;
+          ctx.fillStyle = '#0d1322'; ctx.fillRect(px, groundY - 8 * S + sag, W * 0.078, 18 * S);
+          ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5 * S; ctx.strokeRect(px, groundY - 8 * S + sag, W * 0.078, 18 * S);
+        }
+      }
+
+      // Silhouette hero: wide planted stance, coat + scarf flutter, sword.
+      const cx = W * 0.42 + lunge * 64 * S - crouch * 14 * S;
+      const hipY = groundY - 118 * S + crouch * 26 * S - slashing * 8 * S;
+      const shoulderY = hipY - 104 * S * (1 - crouch * 0.12) - (Math.sin(localT * 1.5) * 0.5 + 0.5) * 3 * S; // breathing in the hold
+      const headX = cx + 16 * S + lunge * 22 * S, headY = shoulderY - 52 * S;
+      const drawFigure = (dx, color, width) => {
+        ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const limb2 = (x1, y1, x2, y2, x3, y3) => { ctx.beginPath(); ctx.moveTo(x1 + dx, y1); ctx.lineTo(x2 + dx, y2); ctx.lineTo(x3 + dx, y3); ctx.stroke(); };
+        limb2(cx, hipY, cx - 44 * S, hipY + 58 * S, cx - 62 * S - lunge * 20 * S, groundY);           // back leg, planted
+        limb2(cx, hipY, cx + 52 * S + lunge * 30 * S, hipY + 52 * S, cx + 66 * S + lunge * 58 * S, groundY); // front leg lunges
+        ctx.beginPath(); ctx.moveTo(cx + dx, hipY); ctx.lineTo(headX + dx, shoulderY); ctx.stroke(); // torso
+        limb2(headX, shoulderY + 12 * S, headX - 52 * S, shoulderY + 44 * S, headX - 78 * S, shoulderY + 88 * S); // rear arm
+        const swordHand = { x: headX + lerpN(38, 96, slashing) * S - crouch * 34 * S, y: shoulderY + lerpN(56, -6, slashing) * S - crouch * 30 * S };
+        limb2(headX, shoulderY + 12 * S, (headX + swordHand.x) / 2, (shoulderY + swordHand.y) / 2 + 16 * S, swordHand.x, swordHand.y);
+        ctx.beginPath(); ctx.arc(headX + dx, headY, 42 * S, 0, Math.PI * 2); ctx.fill();
+        return swordHand;
+      };
+      drawFigure(-4 * S, '#f97316', 15 * S);            // amber rim light pass
+      const hand = drawFigure(0, '#02040a', 16 * S);    // silhouette pass
+      // Coat + scarf flutter (two different frequencies, not one sine)
+      ctx.fillStyle = '#02040a';
+      ctx.beginPath();
+      ctx.moveTo(cx - 8 * S, shoulderY + 6 * S);
+      ctx.quadraticCurveTo(cx - 96 * S, hipY + Math.sin(localT * 5.1) * 14 * S, cx - 118 * S - lunge * 26 * S, groundY - 16 * S + Math.sin(localT * 7.3) * 10 * S);
+      ctx.lineTo(cx + 26 * S, groundY - 8 * S); ctx.lineTo(cx + 14 * S, hipY); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 13 * S; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(headX - 10 * S, headY + 34 * S);
+      ctx.quadraticCurveTo(headX - 84 * S, headY + 30 * S + Math.sin(localT * 6.7) * 16 * S,
+        headX - 150 * S - lunge * 30 * S, headY + 58 * S + Math.sin(localT * 9.4 + 1) * 20 * S);
+      ctx.stroke();
+      // Eye slit
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 5 * S;
+      ctx.beginPath(); ctx.moveTo(headX + 8 * S, headY - 4 * S); ctx.lineTo(headX + 30 * S, headY - 8 * S); ctx.stroke();
+      // Sword + slash arc
+      const swordAng = lerpN(0.9, -0.5, slashing) - crouch * 0.7;
+      const tip = { x: hand.x + Math.cos(swordAng) * 150 * S, y: hand.y + Math.sin(swordAng) * 150 * S };
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 7 * S;
+      ctx.beginPath(); ctx.moveTo(hand.x, hand.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+      if (slashing > 0.05) {
+        ctx.save(); ctx.globalAlpha = slashing;
+        ctx.strokeStyle = '#fff7ed'; ctx.lineWidth = 13 * S;
+        ctx.beginPath(); ctx.arc(hand.x, hand.y, 158 * S, swordAng - 1.15, swordAng + 0.25); ctx.stroke();
+        ctx.strokeStyle = '#f97316'; ctx.lineWidth = 5 * S;
+        ctx.beginPath(); ctx.arc(hand.x, hand.y, 182 * S, swordAng - 0.95, swordAng + 0.1); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Rising embers (seeded, wrap deterministically)
+      for (let i = 0; i < 18; i++) {
+        const rise = (seeded(i * 19) + localT * (0.05 + seeded(i * 23) * 0.09)) % 1;
+        const x = seeded(i * 29) * W + Math.sin(localT * (1.5 + seeded(i) * 2) + i) * 22 * S;
+        const y = H - rise * H * 0.92;
+        ctx.fillStyle = i % 3 ? 'rgba(249,115,22,0.85)' : 'rgba(251,191,36,0.95)';
+        ctx.beginPath(); ctx.arc(x, y, (1.6 + seeded(i * 31) * 3.2) * S * (0.7 + 0.3 * Math.sin(localT * 8 + i * 2.4)), 0, Math.PI * 2); ctx.fill();
+      }
+      // Comic panel frame + jagged caption box
+      ctx.strokeStyle = 'rgba(248,250,252,0.85)'; ctx.lineWidth = 5 * S;
+      ctx.strokeRect(20 * S, 20 * S, W - 40 * S, H - 40 * S);
+      if (shot.badge) {
+        ctx.save(); ctx.translate(W * 0.5, H * 0.115); ctx.rotate(-0.02);
+        const bw = W * 0.74, bh = 88 * S;
+        ctx.fillStyle = '#04060f'; ctx.strokeStyle = '#f97316'; ctx.lineWidth = 4 * S;
+        ctx.beginPath();
+        ctx.moveTo(-bw / 2, -bh / 2); ctx.lineTo(bw / 2 - 26 * S, -bh / 2); ctx.lineTo(bw / 2, 0);
+        ctx.lineTo(bw / 2 - 26 * S, bh / 2); ctx.lineTo(-bw / 2, bh / 2); ctx.lineTo(-bw / 2 + 26 * S, 0);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        handText(ctx, shot.badge, 0, 2 * S, 42 * S, '#fbbf24', bw * 0.82);
+        ctx.restore();
+      }
+    }
+
+    // ---- NEW: Whiteboard Explainer (marker diagrams, stroke by stroke) ----
+    function drawWhiteboardScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
+      const S = W / 720;
+      ctx.fillStyle = '#fdfdf7'; ctx.fillRect(0, 0, W, H);
+      paperGrain(ctx, W, H, S, '#94a3b8', 0.10, 900 + shot.index * 41);
+      ctx.fillStyle = 'rgba(37,99,235,0.13)';
+      for (let x = 54 * S; x < W; x += 72 * S) for (let y = 54 * S; y < H; y += 72 * S) { ctx.beginPath(); ctx.arc(x, y, 2.4 * S, 0, Math.PI * 2); ctx.fill(); }
+      crayonLine(ctx, [[16 * S, 16 * S], [W - 16 * S, 18 * S], [W - 18 * S, H - 16 * S], [18 * S, H - 18 * S], [16 * S, 16 * S]], '#334155', 6 * S, S, localT, 77);
+      // Marker tray
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(W * 0.3, H - 44 * S, W * 0.4, 16 * S);
+      ['#2563eb', '#dc2626', '#111827'].forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(W * (0.36 + i * 0.11), H - 58 * S, 52 * S, 14 * S); });
+
+      const blue = '#2563eb', red = '#dc2626', black = '#1f2937';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (shot.badge) {
+        handText(ctx, shot.badge, W / 2, H * 0.1, 46 * S, black, W * 0.8);
+        const uw = Math.min(W * 0.72, ctx.measureText(shot.badge).width + 30 * S);
+        const up = easeInOutCubic(seg(p, 0.02, 0.2));
+        ctx.strokeStyle = red; ctx.lineWidth = 6 * S; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(W / 2 - uw / 2, H * 0.1 + 40 * S);
+        ctx.quadraticCurveTo(W / 2, H * 0.1 + 48 * S, W / 2 - uw / 2 + uw * up, H * 0.1 + 40 * S); ctx.stroke();
+      }
+      const propType = shot.prop || 'idea';
+      let tip = { x: W / 2, y: H * 0.42 };
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (propType === 'flow') {
+        const labels = shot.steps || ['STEP 1', 'STEP 2', 'STEP 3'];
+        labels.slice(0, 3).forEach((label, i) => {
+          const y = H * (0.27 + i * 0.17), pop = easeOutBack(seg(p, 0.1 + i * 0.24, 0.3 + i * 0.24), 1.7);
+          if (pop <= 0.01) return;
+          ctx.save(); ctx.translate(W / 2, y); ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop));
+          ctx.fillStyle = i === 1 ? '#dbeafe' : '#ffffff';
+          ctx.beginPath(); ctx.roundRect(-W * 0.3, -52 * S, W * 0.6, 104 * S, 14 * S); ctx.fill();
+          grainIn(ctx, -W * 0.3, -52 * S, W * 0.6, 104 * S, i === 1 ? '#2563eb' : '#94a3b8', S, 31 + i);
+          crayonLine(ctx, [[-W * 0.3, -52 * S], [W * 0.3, -50 * S], [W * 0.3, 52 * S], [-W * 0.3, 50 * S], [-W * 0.3, -52 * S]], i === 1 ? blue : black, 5 * S, S, localT, 31 + i);
+          handText(ctx, label, 0, 2 * S, 40 * S, black, W * 0.5);
+          ctx.restore();
+          if (i < 2) { // arrow draws down to the next box
+            const ap = seg(p, 0.28 + i * 0.24, 0.44 + i * 0.24);
+            if (ap > 0) {
+              const y1 = y + 58 * S, y2 = y + H * 0.17 - 58 * S, yy = lerpN(y1, y2, easeInOutCubic(ap));
+              ctx.strokeStyle = red; ctx.lineWidth = 6 * S;
+              ctx.beginPath(); ctx.moveTo(W / 2, y1); ctx.lineTo(W / 2, yy); ctx.stroke();
+              if (ap > 0.8) { ctx.beginPath(); ctx.moveTo(W / 2 - 16 * S, yy - 20 * S); ctx.lineTo(W / 2, yy); ctx.lineTo(W / 2 + 16 * S, yy - 20 * S); ctx.stroke(); }
+              tip = { x: W / 2, y: yy };
+            }
+          }
+          const check = seg(p, 0.34 + i * 0.24, 0.46 + i * 0.24);
+          if (check > 0) {
+            ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 8 * S;
+            ctx.beginPath(); ctx.moveTo(W * 0.83, y);
+            ctx.lineTo(W * 0.83 + 20 * S * Math.min(1, check * 2), y + 20 * S * Math.min(1, check * 2));
+            if (check > 0.5) ctx.lineTo(W * 0.83 + 20 * S + 34 * S * (check - 0.5) * 2, y + 20 * S - 52 * S * (check - 0.5) * 2);
+            ctx.stroke();
+          }
+        });
+      } else if (propType === 'growth') {
+        const ox = W * 0.2, oy = H * 0.66, axW = W * 0.62, axH = H * 0.34;
+        const axisP = easeInOutCubic(seg(p, 0.06, 0.26));
+        ctx.strokeStyle = black; ctx.lineWidth = 6 * S;
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox, oy - axH * axisP); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + axW * axisP, oy); ctx.stroke();
+        const curveP = seg(p, 0.24, 0.78);
+        ctx.strokeStyle = blue; ctx.lineWidth = 8 * S; ctx.beginPath();
+        const steps = 40;
+        for (let i = 0; i <= steps * curveP; i++) {
+          const q = i / steps, x = ox + axW * q, y = oy - axH * (0.08 + 0.85 * q * q);
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          tip = { x, y };
+        }
+        ctx.stroke();
+        [0.25, 0.55, 0.85].forEach((q, i) => {
+          const pop = easeOutBack(seg(p, 0.35 + i * 0.18, 0.5 + i * 0.18), 2.2);
+          if (pop <= 0.01) return;
+          ctx.fillStyle = red;
+          ctx.beginPath(); ctx.arc(ox + axW * q, oy - axH * (0.08 + 0.85 * q * q), 13 * S * pop, 0, Math.PI * 2); ctx.fill();
+        });
+        handText(ctx, shot.axisLabel || 'small steps, daily', W / 2, oy + 64 * S, 36 * S, black, W * 0.8);
+      } else { // idea: lightbulb draws itself, rays pop in staggered
+        const cx = W / 2, cy = H * 0.42, r = 150 * S;
+        const drawP = easeInOutCubic(seg(p, 0.08, 0.5));
+        ctx.strokeStyle = black; ctx.lineWidth = 7 * S;
+        ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + drawP * Math.PI * 2); ctx.stroke();
+        if (drawP > 0.98) crayonCircle(ctx, cx, cy, r, black, 5 * S, S, localT, 55);
+        tip = { x: cx + Math.cos(-Math.PI / 2 + drawP * Math.PI * 2) * r, y: cy + Math.sin(-Math.PI / 2 + drawP * Math.PI * 2) * r };
+        if (drawP > 0.55) {
+          ctx.fillStyle = `rgba(250,204,21,${0.25 + 0.2 * Math.sin(localT * 4.3)})`;
+          ctx.beginPath(); ctx.arc(cx, cy, r - 6 * S, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = red; ctx.lineWidth = 6 * S; // filament zigzag
+          ctx.beginPath();
+          ctx.moveTo(cx - 44 * S, cy + 56 * S); ctx.lineTo(cx - 20 * S, cy - 6 * S);
+          ctx.lineTo(cx + 4 * S, cy + 34 * S); ctx.lineTo(cx + 28 * S, cy - 16 * S); ctx.lineTo(cx + 46 * S, cy + 56 * S);
+          ctx.stroke();
+        }
+        const baseP = seg(p, 0.48, 0.62);
+        if (baseP > 0) {
+          ctx.strokeStyle = black; ctx.lineWidth = 6 * S;
+          for (let i = 0; i < 3; i++) {
+            const y = cy + r + (16 + i * 30) * S, w2 = (104 - i * 14) * S * easeOutCubic(baseP);
+            ctx.beginPath(); ctx.moveTo(cx - w2 / 2, y); ctx.lineTo(cx + w2 / 2, y); ctx.stroke();
+          }
+        }
+        for (let i = 0; i < 8; i++) {
+          const pop = easeOutBack(seg(p, 0.55 + i * 0.045, 0.68 + i * 0.045), 2.4);
+          if (pop <= 0.01) continue;
+          const a = i * Math.PI / 4 + 0.39;
+          ctx.strokeStyle = '#e8930c'; ctx.lineWidth = 8 * S;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * (r + 26 * S), cy + Math.sin(a) * (r + 26 * S));
+          ctx.lineTo(cx + Math.cos(a) * (r + (26 + 44 * pop) * S), cy + Math.sin(a) * (r + (26 + 44 * pop) * S));
+          ctx.stroke();
+        }
+      }
+      // Marker tip + hand dot following the current stroke
+      ctx.save(); ctx.translate(tip.x, tip.y); ctx.rotate(0.7);
+      ctx.fillStyle = '#f2c79b'; ctx.beginPath(); ctx.arc(26 * S, 30 * S, 30 * S, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = blue; ctx.fillRect(-8 * S, -6 * S, 16 * S, 74 * S);
+      ctx.fillStyle = '#1e3a8a'; ctx.beginPath(); ctx.moveTo(-8 * S, -6 * S); ctx.lineTo(8 * S, -6 * S); ctx.lineTo(0, -24 * S); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      // Small presenter, bottom-left, pointing up at the diagram
+      const pose = figurePose(shot, localT, p);
+      const px = W * 0.17, groundY = H * 0.9, hipY = groundY - 84 * S + pose.bob * 0.4 * S - pose.breath * 2 * S;
+      const shY = hipY - 78 * S * pose.squashY, headY = shY - 44 * S;
+      ctx.strokeStyle = black; ctx.lineWidth = 6 * S;
+      ctx.beginPath(); ctx.moveTo(px, hipY); ctx.lineTo(px - 34 * S, groundY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, hipY); ctx.lineTo(px + 36 * S, groundY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, hipY); ctx.lineTo(px, shY); ctx.stroke();
+      const pointT = clamp01(pose.point);
+      ctx.beginPath(); ctx.moveTo(px, shY + 10 * S);
+      ctx.lineTo(lerpN(px + 44 * S, px + 86 * S, pointT), lerpN(shY + 44 * S, shY - 44 * S, pointT)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, shY + 10 * S); ctx.lineTo(px - 46 * S, shY + 40 * S + Math.sin(localT * 3.1) * 6 * S); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, headY, 38 * S, 0, Math.PI * 2); ctx.fill();
+      grainIn(ctx, px - 38 * S, headY - 38 * S, 76 * S, 76 * S, '#d6b25e', S, 61);
+      crayonCircle(ctx, px, headY, 38 * S, black, 5 * S, S, localT, 61);
+      ctx.fillStyle = black;
+      [-13, 13].forEach((dx) => { ctx.beginPath(); ctx.arc(px + dx * S + pointT * 5 * S, headY - 5 * S, pose.blink ? 2 * S : 5 * S, 0, Math.PI * 2); ctx.fill(); });
+      ctx.beginPath(); ctx.arc(px + pointT * 5 * S, headY + 10 * S, 13 * S, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    }
+
+    // ---- NEW: Kinetic Type / Data Story (word slams + count-up stats) -----
+    function drawKineticScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
+      const S = W / 720;
+      ctx.fillStyle = '#0b1026'; ctx.fillRect(0, 0, W, H);
+      paperGrain(ctx, W, H, S, '#cbd5e1', 0.06, 1300 + shot.index * 43);
+      ctx.fillStyle = 'rgba(148,184,255,0.16)';
+      for (let x = 44 * S; x < W; x += 76 * S) for (let y = 44 * S; y < H; y += 76 * S) { ctx.beginPath(); ctx.arc(x, y, 2.6 * S, 0, Math.PI * 2); ctx.fill(); }
+      // Slowly rotating outline shapes in the corners
+      ctx.save(); ctx.translate(W * 0.88, H * 0.12); ctx.rotate(0.12 + Math.sin(localT * 0.8) * 0.02);
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 6 * S; ctx.strokeRect(-52 * S, -52 * S, 104 * S, 104 * S); ctx.restore();
+      ctx.save(); ctx.translate(W * 0.1, H * 0.82); ctx.rotate(-0.1 + Math.sin(localT * 0.7 + 2) * 0.02);
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 6 * S;
+      ctx.beginPath(); ctx.moveTo(0, -58 * S); ctx.lineTo(52 * S, 40 * S); ctx.lineTo(-52 * S, 40 * S); ctx.closePath(); ctx.stroke(); ctx.restore();
+
+      ctx.textBaseline = 'middle';
+      if (shot.badge) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath(); ctx.roundRect(W * 0.08, H * 0.055, W * 0.46, 54 * S, 999); ctx.fill();
+        handText(ctx, shot.badge, W * 0.31, H * 0.055 + 28 * S, 30 * S, '#111827', W * 0.4);
+      }
+      const words = (shot.bigWords && shot.bigWords.length ? shot.bigWords : (shot.badge || 'WATCH THIS').split(/\s+/)).slice(0, 4);
+      const propType = shot.prop || 'stat';
+      const wordsTop = propType === 'words' ? H * 0.3 : H * 0.17;
+      let fontSize = 118 * S;
+      ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`;
+      const longest = Math.max(...words.map((w) => ctx.measureText(w.toUpperCase()).width));
+      if (longest > W * 0.78) fontSize *= (W * 0.78) / longest;
+      words.forEach((word, i) => {
+        const slam = seg(p, 0.05 + i * 0.17, 0.24 + i * 0.17);
+        if (slam <= 0) return;
+        const scale = 1.9 - 0.9 * easeOutBack(slam, 1.4);       // falls in big, settles
+        const y = wordsTop + i * fontSize * 1.04;
+        ctx.save();
+        ctx.translate(W / 2 + (1 - easeOutCubic(slam)) * (i % 2 ? 130 : -130) * S, y);
+        ctx.rotate((i % 2 ? 0.022 : -0.022) * (1 + (1 - slam) * 2));
+        ctx.scale(scale, scale * (1 - Math.max(0, slam - 0.82) * 0.35)); // squash on landing
+        ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`;
+        ctx.textAlign = 'center';
+        if (i === words.length - 1) { // highlight bar sweeps behind the last word
+          const hw = ctx.measureText(word.toUpperCase()).width;
+          ctx.fillStyle = '#e11d48';
+          ctx.fillRect(-hw / 2 - 18 * S, -fontSize * 0.44, (hw + 36 * S) * easeInOutCubic(seg(p, 0.55, 0.8)), fontSize * 0.88);
+        }
+        ctx.lineWidth = fontSize * 0.14; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round';
+        ctx.strokeText(word.toUpperCase(), 0, 0);
+        ctx.fillStyle = i === words.length - 1 ? '#ffffff' : (i % 2 ? '#38bdf8' : '#f8fafc');
+        ctx.fillText(word.toUpperCase(), 0, 0);
+        ctx.restore();
+      });
+      const belowY = wordsTop + words.length * fontSize * 1.04 + 40 * S;
+      if (propType === 'bars') {
+        const bars = shot.bars || [{ label: 'A', value: 0.4 }, { label: 'B', value: 0.7 }, { label: 'C', value: 1 }];
+        bars.slice(0, 4).forEach((bar, i) => {
+          const y = belowY + i * 96 * S;
+          const grow = easeOutBack(seg(p, 0.3 + i * 0.13, 0.62 + i * 0.13), 1.3);
+          ctx.fillStyle = '#94a3b8'; fitFont(ctx, bar.label, 800, 30 * S, 'system-ui, sans-serif', W * 0.8); ctx.textAlign = 'left';
+          ctx.fillText(bar.label, W * 0.1, y);
+          ctx.fillStyle = 'rgba(148,184,255,0.2)';
+          ctx.beginPath(); ctx.roundRect(W * 0.1, y + 24 * S, W * 0.8, 34 * S, 17 * S); ctx.fill();
+          ctx.fillStyle = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'][i % 4];
+          const bw3 = Math.max(8 * S, W * 0.8 * bar.value * clamp01(grow));
+          ctx.beginPath(); ctx.roundRect(W * 0.1, y + 24 * S, bw3, 34 * S * (1 + Math.max(0, grow - 1) * 0.5), 17 * S); ctx.fill();
+          grainIn(ctx, W * 0.1, y + 24 * S, bw3, 34 * S, '#0f172a', S, 71 + i);
+          crayonLine(ctx, [[W * 0.1, y + 24 * S], [W * 0.1 + bw3, y + 26 * S]], 'rgba(255,255,255,0.55)', 3 * S, S, localT, 71 + i);
+        });
+      } else if (propType !== 'words') {
+        const stat = shot.stat || { value: 87, suffix: '%', label: 'remember visuals' };
+        const countP = easeOutCubic(seg(p, 0.3, 0.82));
+        const cy = Math.min(H * 0.72, belowY + 150 * S);
+        ctx.strokeStyle = 'rgba(148,184,255,0.25)'; ctx.lineWidth = 20 * S;
+        ctx.beginPath(); ctx.arc(W / 2, cy, 150 * S, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#4ade80'; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(W / 2, cy, 150 * S, -Math.PI / 2, -Math.PI / 2 + countP * Math.PI * 2); ctx.stroke();
+        crayonCircle(ctx, W / 2, cy, 150 * S, 'rgba(74,222,128,0.5)', 6 * S, S, localT, 83, countP * Math.PI * 2);
+        ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+        fitFont(ctx, `${Math.round(stat.value * countP)}${stat.suffix || ''}`, 900, 104 * S, 'Impact, "Arial Black", sans-serif', W * 0.62);
+        ctx.fillText(`${Math.round(stat.value * countP)}${stat.suffix || ''}`, W / 2, cy - 8 * S);
+        ctx.fillStyle = '#facc15'; fitFont(ctx, stat.label || '', 800, 32 * S, 'system-ui, sans-serif', W * 0.78);
+        ctx.fillText(stat.label || '', W / 2, cy + 62 * S);
+      }
+      // Segmented progress ticks
+      for (let i = 0; i < 12; i++) {
+        ctx.fillStyle = p * 12 > i ? '#facc15' : 'rgba(148,184,255,0.3)';
+        ctx.fillRect(W * 0.1 + i * W * 0.068, H * 0.93, W * 0.05, 10 * S);
+      }
+    }
+
+    // Legacy name kept for pasted scene code: routes by active template so
+    // Style 2 and Style 3 can never collapse into the same drawing again.
+    function drawRoughStickmanScene(ctx, rc, W, H, shot, localT, p, opts = {}) {
+      return currentTpl === 'ink-noir'
+        ? drawInkNoirScene(ctx, rc, W, H, shot, localT, p, opts)
+        : drawStickmanScene(ctx, rc, W, H, shot, localT, p, opts);
+    }
+
+    const RENDERERS_2D = {
+      stickman2d: drawStickmanScene,
+      inknoir2d: drawInkNoirScene,
+      whiteboard2d: drawWhiteboardScene,
+      kinetic2d: drawKineticScene,
+      rough2d: drawRoughStickmanScene
+    };
+
+    // ---- Poster previews for the two WebGL templates (original canvas art
+    //      in each template's own style; the 2D posters below call the real
+    //      renderers above at a representative moment) -----------------------
+    function drawGlbPoster(ctx, W, H, quiz) {
+      const S = W / 720;
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#070b14'); grad.addColorStop(1, quiz ? '#123524' : '#1e1b4b');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+      paperGrain(ctx, W, H, S, '#e2e8f0', 0.06, quiz ? 1701 : 1601);
+      // Spotlight cone + podium
+      ctx.fillStyle = 'rgba(250,204,21,0.16)';
+      ctx.beginPath(); ctx.moveTo(W / 2, H * 0.06); ctx.lineTo(W * 0.14, H * 0.74); ctx.lineTo(W * 0.86, H * 0.74); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76, W * 0.36, 54 * S, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#334155'; ctx.fillRect(W * 0.2, H * 0.76, W * 0.6, 66 * S);
+      ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76 + 66 * S, W * 0.36, 54 * S, 0, 0, Math.PI); ctx.fill();
+      ctx.strokeStyle = quiz ? '#4ade80' : '#38bdf8'; ctx.lineWidth = 5 * S;
+      ctx.beginPath(); ctx.ellipse(W / 2, H * 0.76, W * 0.36, 54 * S, 0, 0, Math.PI * 2); ctx.stroke();
+      if (quiz) { // glowing lantern + countdown ring
+        const cx = W / 2, cy = H * 0.47;
+        const halo = ctx.createRadialGradient(cx, cy, 8, cx, cy, 240 * S);
+        halo.addColorStop(0, 'rgba(250,204,21,0.75)'); halo.addColorStop(1, 'rgba(250,204,21,0)');
+        ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 16 * S; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(cx, H * 0.2, 84 * S, -Math.PI / 2, Math.PI * 0.9); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = `900 ${96 * S}px system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('3', cx, H * 0.2 + 4 * S);
+        ctx.fillStyle = '#78350f'; ctx.fillRect(cx - 74 * S, cy - 150 * S, 148 * S, 34 * S);
+        ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.roundRect(cx - 62 * S, cy - 112 * S, 124 * S, 190 * S, 26 * S); ctx.fill();
+        ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.ellipse(cx, cy - 8 * S, 30 * S, 52 * S, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#78350f'; ctx.fillRect(cx - 74 * S, cy + 82 * S, 148 * S, 34 * S);
+        handText(ctx, 'What is it?', cx, H * 0.9, 58 * S, '#4ade80', W * 0.8);
+      } else { // geometric robot hero + orbit ring
+        const cx = W / 2, cy = H * 0.46;
+        ctx.strokeStyle = 'rgba(56,189,248,0.8)'; ctx.lineWidth = 6 * S;
+        ctx.save(); ctx.translate(cx, cy + 30 * S); ctx.rotate(-0.32);
+        ctx.beginPath(); ctx.ellipse(0, 0, 250 * S, 74 * S, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(cx - 108 * S, cy - 60 * S, 216 * S, 238 * S, 44 * S); ctx.fill();
+        ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.roundRect(cx - 66 * S, cy + 6 * S, 132 * S, 74 * S, 24 * S); ctx.fill();
+        ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.roundRect(cx - 96 * S, cy - 228 * S, 192 * S, 150 * S, 52 * S); ctx.fill();
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 8 * S;
+        ctx.beginPath(); ctx.moveTo(cx, cy - 228 * S); ctx.lineTo(cx, cy - 292 * S); ctx.stroke();
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(cx, cy - 306 * S, 20 * S, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(cx - 42 * S, cy - 162 * S, 17 * S, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + 42 * S, cy - 162 * S, 17 * S, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 9 * S; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(cx, cy - 128 * S, 34 * S, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 40 * S;
+        ctx.beginPath(); ctx.moveTo(cx - 108 * S, cy - 10 * S); ctx.lineTo(cx - 196 * S, cy - 118 * S); ctx.stroke(); // waving arm
+        ctx.beginPath(); ctx.moveTo(cx + 108 * S, cy - 10 * S); ctx.lineTo(cx + 186 * S, cy + 96 * S); ctx.stroke();
+        handText(ctx, 'Real .GLB 3D', cx, H * 0.9, 58 * S, '#facc15', W * 0.8);
+      }
+    }
+
+    // Render every card's poster from its own template style at a
+    // representative moment (deterministic; runs once on load).
+    function drawTemplatePreviews() {
+      const posters = {
+        'stickman-rough': (c, x) => drawStickmanScene(x, rough.canvas(c), c.width, c.height,
+          { index: 0, prop: 'cupboard', badge: 'MEDIEVAL BOX-BEDS', tempo: 1.6 }, 3.4, 0.68, { preset: 'A1' }),
+        'ink-noir': (c, x) => drawInkNoirScene(x, rough.canvas(c), c.width, c.height,
+          { index: 0, prop: 'bridge', badge: '1 VS 500 WARRIORS' }, 2.6, 0.66, { preset: 'A3' }),
+        'whiteboard-explainer': (c, x) => drawWhiteboardScene(x, rough.canvas(c), c.width, c.height,
+          { index: 0, prop: 'idea', badge: 'How it works' }, 3.6, 0.78, { preset: 'A4' }),
+        'kinetic-data': (c, x) => drawKineticScene(x, rough.canvas(c), c.width, c.height,
+          { index: 0, prop: 'stat', badge: 'Data story', bigWords: ['NUMBERS', "DON'T", 'LIE'], stat: { value: 87, suffix: '%', label: 'remember visuals' } }, 3.8, 0.85, { preset: 'A5' }),
+        'glb-3d': (c, x) => drawGlbPoster(x, c.width, c.height, false),
+        'glb-quiz': (c, x) => drawGlbPoster(x, c.width, c.height, true)
+      };
+      document.querySelectorAll('canvas[data-preview]').forEach((c) => {
+        const draw = posters[c.dataset.preview];
+        if (draw) draw(c, c.getContext('2d'));
+      });
+    }
+
     // ========================================================================
-    // 3. OPEN-SOURCE SHOWCASE SCRIPTS FOR ALL 4 ENGINES
+    // 3. OPEN-SOURCE SHOWCASE SCRIPTS FOR ALL 6 ENGINES
     // ========================================================================
     const TEMPLATES = {
       'glb-3d': {
+        preset: 'A1', renderer: 'webgl-3d',
         name: 'Real .GLB 3D Models & Characters',
         desc: 'Streams real rigged & textured .GLB 3D models (soldier, robot, horse, fox, helmet, lantern, car) via Three.js GLTFLoader + RoomEnvironment.',
         suggestions: [
@@ -461,7 +1184,7 @@
     },
     {
       duration: 5.5,
-      narration: "High-detail PBR assets like this battle-damaged sci-fi helmet reflect real studio lighting in real time.",
+      narration: "This battle-damaged helmet reflects real studio lighting in real time. Which model next?",
       camera: { from: [-3.2, 2.2, 5.8], to: [3.2, 2.5, 5.5], lookAt: [0, 1.3, 0] },
       build(group, THREE, TK) {
         const helm = TK.gltf.add('helmet', group, { pos: [-1.4, 0.4, 0], size: 2.1 });
@@ -475,8 +1198,9 @@
       },
 
       'stickman-rough': {
+        preset: 'A1', renderer: 'drawStickmanScene',
         name: 'Rough.js Stickman Director (kaomei)',
-        desc: 'Authentic hand-drawn sketchy ink & hachure shading powered by open-source Rough.js + GSAP and kaomei/stickman-video-director.',
+        desc: 'Style 2 — parchment whiteboard: sketchy Rough.js ink draws itself in while a stick figure walks with planted feet and points at hachure props. Preset A2 switches to the blueprint variant.',
         suggestions: [
           'Why Medieval People Slept Sitting Up Inside Wooden Cupboards',
           'How Ancient Messengers Memorized 10,000 Words Without Paper',
@@ -484,23 +1208,23 @@
         ],
         code: `window.SCENE = {
   title: "Why Medieval People Slept in Cupboards",
-  mode: "rough2d",
+  mode: "stickman2d",
   shots: [
     {
-      duration: 5.2,
+      duration: 5.2, tempo: 1.5, enter: "slide",
       narration: "If you walked into a medieval bedroom, you would think everyone slept inside kitchen cabinets.",
       prop: "cupboard",
       badge: "MEDIEVAL BOX-BEDS"
     },
     {
-      duration: 5.2,
+      duration: 5.2, tempo: 1.9, enter: "pop",
       narration: "People actually slept sitting halfway upright inside short wooden boxes with heavy doors.",
       prop: "chart",
       badge: "3X WARMER IN WINTER"
     },
     {
-      duration: 5.2,
-      narration: "Locking the cupboard doors trapped body heat and kept castle rats away from your midnight cheese.",
+      duration: 5.2, tempo: 1.3, enter: "hop",
+      narration: "Locking the doors trapped body heat and kept the rats away. Would you sleep in one?",
       prop: "bridge",
       badge: "ZERO RATS ALLOWED"
     }
@@ -509,25 +1233,26 @@
       },
 
       'ink-noir': {
-        name: 'Hand-Drawn Ink Legends (Rough.js + Embers)',
-        desc: 'Dark graphic-novel aesthetic using Rough.js cross-hatched ink lines over deep midnight blue and blazing amber.',
+        preset: 'A3', renderer: 'drawInkNoirScene',
+        name: 'Hand-Drawn Ink Legends (Graphic-Novel Noir)',
+        desc: 'Style 3 — graphic-novel noir: silhouetted hero with amber rim light, halftone dots, rising embers, sword-slash lunges and fast stepped zoom cuts. Nothing like the parchment stickman.',
         suggestions: [
           'The Lone Samurai Who Held a Narrow Bridge Against 500 Warriors',
           'How One Greek Runner Started the 26-Mile Marathon'
         ],
         code: `window.SCENE = {
   title: "The Lone Warrior on the Bridge",
-  mode: "rough2d",
+  mode: "inknoir2d",
   shots: [
     {
-      duration: 5.2,
+      duration: 4.2, tempo: 2.2,
       narration: "Under a sky of burning amber embers one warrior stood alone on a narrow canyon bridge.",
       prop: "bridge",
       badge: "1 VS 500 WARRIORS"
     },
     {
-      duration: 5.2,
-      narration: "Because the timber bridge was only two meters wide their massive army could only fight two at a time.",
+      duration: 4.2, tempo: 2.4,
+      narration: "The bridge was only two meters wide, so the army could only fight two at a time. Who wins?",
       prop: "chart",
       badge: "2 METER BOTTLENECK"
     }
@@ -536,6 +1261,7 @@
       },
 
       'glb-quiz': {
+        preset: 'A1', renderer: 'webgl-quiz',
         name: '3D .GLB Mystery Object Quiz',
         desc: 'Combines real PBR .GLB 3D models & beveled tools on a spotlight stage with a ticking 3-2-1 countdown ring and 22-language reveal card.',
         suggestions: [
@@ -567,6 +1293,87 @@
     }
   ]
 };`
+      },
+
+      'whiteboard-explainer': {
+        preset: 'A4', renderer: 'drawWhiteboardScene',
+        name: 'Whiteboard Explainer (Marker Diagrams)',
+        desc: 'Clean whiteboard format: marker diagrams build stroke by stroke — lightbulb, flow boxes, growth curve — while a presenter points at each step. Original canvas code inspired by open-source explainer formats (see credits).',
+        suggestions: [
+          'How Compound Interest Actually Works, Drawn in 20 Seconds',
+          'The 3 Steps Your Brain Uses to Remember Anything',
+          'Why Small Daily Habits Beat Big Weekend Efforts'
+        ],
+        code: `window.SCENE = {
+  title: "How Small Steps Compound",
+  mode: "whiteboard2d",
+  shots: [
+    {
+      duration: 5.0, tempo: 1.4,
+      narration: "Every big result starts as one small idea you can draw on a board.",
+      prop: "idea",
+      badge: "One small idea"
+    },
+    {
+      duration: 5.4, tempo: 1.7,
+      narration: "Learn it, practice it, then teach it. Three steps, in that order, every time.",
+      prop: "flow",
+      badge: "The 3-step loop",
+      steps: ["LEARN IT", "PRACTICE IT", "TEACH IT"]
+    },
+    {
+      duration: 5.2, tempo: 1.2,
+      narration: "Repeat the loop daily and the curve bends upward. Which step do you skip?",
+      prop: "growth",
+      badge: "Then it compounds",
+      axisLabel: "small steps, daily"
+    }
+  ]
+};`
+      },
+
+      'kinetic-data': {
+        preset: 'A5', renderer: 'drawKineticScene',
+        name: 'Kinetic Type & Data Story',
+        desc: 'Kinetic-type format: huge words slam in one by one beside count-up stats and staggered data bars. Original canvas code inspired by open-source motion formats (see credits).',
+        suggestions: [
+          '3 Numbers That Explain Why Shorts Beat Long Videos',
+          'Your Brain on Sleep: The Data in 20 Seconds',
+          'How Fast Is the Internet, Really? Numbers Only'
+        ],
+        code: `window.SCENE = {
+  title: "Numbers Don't Lie",
+  mode: "kinetic2d",
+  shots: [
+    {
+      duration: 4.6,
+      narration: "Numbers do not lie. Eighty seven percent of people remember what they see.",
+      prop: "stat",
+      badge: "Data story",
+      bigWords: ["NUMBERS", "DON'T", "LIE"],
+      stat: { value: 87, suffix: "%", label: "remember visuals" }
+    },
+    {
+      duration: 5.0,
+      narration: "Watch the bars. Video crushes text, and text crushes doing nothing at all.",
+      prop: "bars",
+      badge: "The gap",
+      bigWords: ["WATCH", "THE GAP"],
+      bars: [
+        { label: "DOING NOTHING", value: 0.18 },
+        { label: "READING TEXT", value: 0.46 },
+        { label: "WATCHING VIDEO", value: 1.0 }
+      ]
+    },
+    {
+      duration: 4.4,
+      narration: "Show the number huge and let people screenshot it. Which number shocked you?",
+      prop: "words",
+      badge: "Screenshot this",
+      bigWords: ["SHOW IT", "HUGE"]
+    }
+  ]
+};`
       }
     };
 
@@ -582,7 +1389,21 @@
     const shotBadge = document.getElementById('shotBadge');
     const playBtn = document.getElementById('playBtn');
 
+    // Deep links from index.html use friendly names; accept them (and a few
+    // obvious synonyms) as aliases for the canonical TEMPLATES keys.
+    const TEMPLATE_ALIASES = {
+      'animated-history': 'stickman-rough',
+      'stickman': 'stickman-rough',
+      'ink-legends': 'ink-noir',
+      'word-quiz': 'glb-quiz',
+      'quiz': 'glb-quiz',
+      'whiteboard': 'whiteboard-explainer',
+      'kinetic': 'kinetic-data',
+      'kinetic-type': 'kinetic-data',
+      'data-story': 'kinetic-data'
+    };
     let currentTpl = new URLSearchParams(location.search).get('t') || 'glb-3d';
+    currentTpl = TEMPLATE_ALIASES[currentTpl] || currentTpl;
     if (!TEMPLATES[currentTpl]) currentTpl = 'glb-3d';
 
     let projectMode = '3d';
@@ -637,8 +1458,8 @@
       const localT = clampedT - shot.start;
       const p = TK.clamp(localT / shot.duration, 0, 1);
 
-      if (projectMode === 'rough2d') {
-        drawRoughStickmanScene(ctx2d, rc, W, H, shot, localT, p);
+      if (RENDERERS_2D[projectMode]) {
+        RENDERERS_2D[projectMode](ctx2d, rc, W, H, shot, localT, p);
       } else {
         if (webglCanvas.width !== W || webglCanvas.height !== H) {
           renderer.setSize(W, H, false);
@@ -680,16 +1501,15 @@
         const chunkStart = Math.floor(activeWord / 3) * 3;
         const chunk = words.slice(chunkStart, chunkStart + 3).join(' ').toUpperCase();
         ctx2d.save();
-        let fontSize = 46;
-        ctx2d.font = `900 ${fontSize}px Impact, "Arial Black", system-ui, sans-serif`;
-        const maxW = W * 0.82, mW = ctx2d.measureText(chunk).width;
-        if (mW > maxW) {
-          fontSize = Math.max(24, Math.floor(fontSize * (maxW / mW)));
-          ctx2d.font = `900 ${fontSize}px Impact, "Arial Black", system-ui, sans-serif`;
-        }
-        ctx2d.textAlign = 'center'; ctx2d.lineWidth = Math.round(fontSize * 0.19);
-        ctx2d.strokeStyle = '#000'; ctx2d.strokeText(chunk, W / 2, H * 0.84);
-        ctx2d.fillStyle = '#facc15'; ctx2d.fillText(chunk, W / 2, H * 0.84);
+        const S2 = W / 720;
+        const lightTag = projectMode === 'stickman2d' || projectMode === 'whiteboard2d' || projectMode === 'rough2d';
+        const capText = chunk.charAt(0) + chunk.slice(1).toLowerCase();
+        ctx2d.translate(W / 2, H * 0.84); ctx2d.rotate(-0.008);
+        ctx2d.fillStyle = lightTag ? 'rgba(255,253,244,0.94)' : 'rgba(7,10,22,0.88)';
+        ctx2d.beginPath(); ctx2d.roundRect(-W * 0.44, -42 * S2, W * 0.88, 84 * S2, 12 * S2); ctx2d.fill();
+        crayonLine(ctx2d, [[-W * 0.44, -42 * S2], [W * 0.44, -40 * S2], [W * 0.44, 42 * S2], [-W * 0.44, 40 * S2], [-W * 0.44, -42 * S2]],
+          lightTag ? '#243044' : '#f59e0b', 3.5 * S2, S2, localT, 91);
+        handText(ctx2d, capText, 0, 2 * S2, 46 * S2, lightTag ? '#243044' : '#fef3c7', W * 0.8);
         ctx2d.restore();
       }
 
@@ -699,25 +1519,24 @@
     }
 
     function drawQuizHUD(ctx, W, H, q, p) {
+      const S = W / 720, w = 720, h = 1280; // authored at 720x1280, scaled
       const revealAt = q.revealAt || 0.56;
-      ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.roundRect(W * 0.2, H * 0.09, W * 0.6, 70, 999); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#38bdf8'; ctx.font = '900 30px system-ui, sans-serif';
-      ctx.fillText(q.level || 'LEVEL 1', W / 2, H * 0.09 + 36);
+      ctx.save(); ctx.scale(S, S); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,253,244,0.95)';
+      ctx.beginPath(); ctx.roundRect(w * 0.2, h * 0.09, w * 0.6, 70, 14); ctx.fill();
+      crayonLine(ctx, [[w * 0.2, h * 0.09], [w * 0.8, h * 0.09 + 2], [w * 0.8, h * 0.09 + 70], [w * 0.2, h * 0.09 + 68], [w * 0.2, h * 0.09]], '#243044', 4, 1, p * 6, 97);
+      handText(ctx, q.level || 'Level 1', w / 2, h * 0.09 + 36, 34, '#b3401e', w * 0.52);
       if (p < revealAt) {
         const tp = p / revealAt, num = Math.max(1, 3 - Math.floor(tp * 3)), frac = (tp * 3) % 1;
         ctx.strokeStyle = num === 1 ? '#ef4444' : '#facc15'; ctx.lineWidth = 14;
-        ctx.beginPath(); ctx.arc(W / 2, H * 0.24, 66, -Math.PI / 2, -Math.PI / 2 + (1 - frac) * Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w / 2, h * 0.24, 66, -Math.PI / 2, -Math.PI / 2 + (1 - frac) * Math.PI * 2); ctx.stroke();
         ctx.fillStyle = '#fff'; ctx.font = '900 74px system-ui, sans-serif';
-        ctx.fillText(String(num), W / 2, H * 0.24 + 4);
+        ctx.fillText(String(num), w / 2, h * 0.24 + 4);
       } else {
         ctx.fillStyle = 'rgba(11, 15, 27, 0.93)'; ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.roundRect(W * 0.1, H * 0.62, W * 0.8, 155, 24); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#4ade80'; ctx.font = '900 50px system-ui, sans-serif';
-        ctx.fillText(`${q.answer}!`, W / 2, H * 0.62 + 54);
-        ctx.fillStyle = '#facc15'; ctx.font = '700 30px system-ui, sans-serif';
-        ctx.fillText(q.pronunciation || '', W / 2, H * 0.62 + 114);
+        ctx.beginPath(); ctx.roundRect(w * 0.1, h * 0.62, w * 0.8, 155, 24); ctx.fill(); ctx.stroke();
+        handText(ctx, `${q.answer}!`, w / 2, h * 0.62 + 54, 54, '#4ade80', w * 0.72);
+        handText(ctx, q.pronunciation || '', w / 2, h * 0.62 + 114, 32, '#facc15', w * 0.72);
       }
       ctx.restore();
     }
@@ -755,11 +1574,14 @@
 
     function switchTemplate(key) {
       stopPlay();
+      key = TEMPLATE_ALIASES[key] || key;
+      if (!TEMPLATES[key]) key = 'glb-3d';
       currentTpl = key;
       document.querySelectorAll('.tpl-card').forEach(c => c.classList.toggle('active', c.dataset.tpl === key));
       const tpl = TEMPLATES[key];
       document.getElementById('activeTplTitle').textContent = tpl.name;
       document.getElementById('tplDescHint').textContent = tpl.desc;
+      if (tpl.preset) document.getElementById('stylePreset').value = tpl.preset;
       tplTopic.value = tpl.suggestions[0];
       codeBox.value = tpl.code;
       currentTime = 0;
@@ -784,7 +1606,11 @@
       if (!file) return;
       const blobUrl = URL.createObjectURL(file);
       GLB_CATALOG.custom = blobUrl;
-      codeBox.value = `window.SCENE = {\n  title: "Custom .GLB Model: ${file.name}",\n  shots: [{\n    duration: 6.0,\n    narration: "Previewing your custom uploaded GLB 3D model with studio lighting and skeletal animation.",\n    camera: { from: [-3.5, 2.2, 6.2], to: [3.5, 2.5, 6.0], lookAt: [0, 1.2, 0] },\n    build(group, THREE, TK) {\n      const m = TK.gltf.add('custom', group, { pos: [0, 0, 0], size: 2.8 });\n      group.add(TK.ui.label("${file.name.slice(0, 18)}", [0, 3.6, 0], "#4ade80"));\n      return (localT) => { m.rotation.y = localT * 0.8; };\n    }\n  }]\n};`;
+      // JSON.stringify escapes quotes/backslashes/newlines in the filename,
+      // so a crafted name cannot break out of the generated scene code.
+      const safeTitle = JSON.stringify(`Custom .GLB Model: ${file.name}`);
+      const safeLabel = JSON.stringify(file.name.slice(0, 18));
+      codeBox.value = `window.SCENE = {\n  title: ${safeTitle},\n  shots: [{\n    duration: 6.0,\n    narration: "Previewing your custom uploaded GLB 3D model with studio lighting and skeletal animation.",\n    camera: { from: [-3.5, 2.2, 6.2], to: [3.5, 2.5, 6.0], lookAt: [0, 1.2, 0] },\n    build(group, THREE, TK) {\n      const m = TK.gltf.add('custom', group, { pos: [0, 0, 0], size: 2.8 });\n      group.add(TK.ui.label(${safeLabel}, [0, 3.6, 0], "#4ade80"));\n      return (localT) => { m.rotation.y = localT * 0.8; };\n    }\n  }]\n};`;
       compileSceneCode(codeBox.value);
       renderAtTime(0);
       parseStatus.textContent = `Loaded custom 3D model "${file.name}"!`;
@@ -792,7 +1618,7 @@
 
     document.getElementById('copyPromptBtn').addEventListener('click', async (e) => {
       const tpl = TEMPLATES[currentTpl];
-      const prompt = `You are an Open-Source Video Director (using kaomei/stickman-video-director & kaomei/explainer-video skills) creating a "${tpl.name}" Short in ${tplLang.value} about: "${tplTopic.value}".\n\nReturn:\n1. VOICEOVER SCRIPT: Clean spoken text block.\n2. SCENE CODE: A single \`\`\`javascript block defining window.SCENE following this exact template structure (available built-in .GLB models for TK.gltf.add: 'soldier', 'robot', 'horse', 'fox', 'helmet', 'lantern', 'car'):\n\n\`\`\`javascript\n${tpl.code}\n\`\`\``;
+      const prompt = `You are a hand-drawn animation director creating a "${tpl.name}" Short in ${tplLang.value} about: "${tplTopic.value}". Keep this template's exact identity, style and structure — improve within it, do not replace it with another format.\n\nART DIRECTION: restraint over effects. Limited palette, generous negative space, rough crayon line, visible grain, hand lettering, long holds, and pose acting where the pose change tells the story. Fewer, meaningful movements; no generic particles, confetti or glossy HUDs.\nSTRUCTURE: hook in the first 2 seconds, one clear beat per shot, a payoff, and end on a question viewers can answer in comments.\n\nReturn:\n1. VOICEOVER SCRIPT: Clean spoken text block.\n2. SCENE CODE: A single \`\`\`javascript block defining window.SCENE following this exact template structure (available built-in .GLB models for TK.gltf.add: 'soldier', 'robot', 'horse', 'fox', 'helmet', 'lantern', 'car'):\n\n\`\`\`javascript\n${tpl.code}\n\`\`\``;
       await navigator.clipboard.writeText(prompt);
       const old = e.target.textContent;
       e.target.textContent = '✓ Skill Prompt Copied!';
@@ -837,24 +1663,88 @@
         st.className = 'status err'; st.textContent = 'Use Chrome, Edge, or Safari 16.4+ over HTTPS to export MP4.'; return;
       }
       stopPlay(); e.target.disabled = true;
-      const fps = 30, W = 720, H = 1280, frames = Math.ceil(totalDuration * fps);
-      const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: W, height: H }, fastStart: 'in-memory' });
-      const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: console.error });
-      enc.configure({ codec: 'avc1.4d002a', width: W, height: H, bitrate: 4_200_000, framerate: fps });
+      // True 1080x1920: renderers scale by W/720 and the WebGL stage resizes
+      // to match, so we temporarily enlarge the preview canvas and restore it.
+      const fps = 30, W = 1080, H = 1920, frames = Math.ceil(totalDuration * fps);
+      const prevW = previewCanvas.width, prevH = previewCanvas.height;
+      let audioNote = uploadedAudioBuffer ? '' : ' (silent: no voiceover uploaded)';
+      try {
+        // Probe codecs first so unsupported audio falls back to video-only
+        // instead of failing mid-export.
+        let videoConfig = null;
+        for (const codec of ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a']) {
+          const cfg = { codec, width: W, height: H, bitrate: 10_000_000, framerate: fps };
+          if ((await VideoEncoder.isConfigSupported(cfg)).supported) { videoConfig = cfg; break; }
+        }
+        if (!videoConfig) throw new Error('This browser cannot encode 1080x1920 H.264.');
+        let audioConfig = null;
+        if (uploadedAudioBuffer && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+          const cfg = {
+            codec: 'mp4a.40.2', // AAC-LC
+            sampleRate: uploadedAudioBuffer.sampleRate,
+            numberOfChannels: Math.min(2, uploadedAudioBuffer.numberOfChannels),
+            bitrate: 160_000
+          };
+          if ((await AudioEncoder.isConfigSupported(cfg)).supported) audioConfig = cfg;
+          else audioNote = ' (silent: AAC encoding unsupported in this browser)';
+        } else if (uploadedAudioBuffer) {
+          audioNote = ' (silent: AudioEncoder unavailable in this browser)';
+        }
 
-      for (let f = 0; f < frames; f++) {
-        renderAtTime(f / fps);
-        const vf = new VideoFrame(previewCanvas, { timestamp: Math.round((f / fps) * 1e6), duration: Math.round((1 / fps) * 1e6) });
-        enc.encode(vf, { keyFrame: f % 60 === 0 });
-        vf.close();
-        if (f % 8 === 0) { st.textContent = `Encoding frame ${f + 1}/${frames}...`; await new Promise(r => setTimeout(r, 0)); }
+        const muxer = new Muxer({
+          target: new ArrayBufferTarget(),
+          video: { codec: 'avc', width: W, height: H },
+          ...(audioConfig ? { audio: { codec: 'aac', numberOfChannels: audioConfig.numberOfChannels, sampleRate: audioConfig.sampleRate } } : {}),
+          fastStart: 'in-memory'
+        });
+        const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: console.error });
+        enc.configure(videoConfig);
+
+        previewCanvas.width = W; previewCanvas.height = H;
+        for (let f = 0; f < frames; f++) {
+          renderAtTime(f / fps);
+          const vf = new VideoFrame(previewCanvas, { timestamp: Math.round((f / fps) * 1e6), duration: Math.round((1 / fps) * 1e6) });
+          enc.encode(vf, { keyFrame: f % 60 === 0 });
+          vf.close();
+          if (f % 8 === 0) { st.textContent = `Encoding 1080x1920 frame ${f + 1}/${frames}...`; await new Promise(r => setTimeout(r, 0)); }
+        }
+        await enc.flush(); enc.close();
+
+        if (audioConfig) {
+          st.textContent = 'Encoding voiceover audio (AAC)...';
+          const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: console.error });
+          aenc.configure(audioConfig);
+          const ch = audioConfig.numberOfChannels, sr = audioConfig.sampleRate;
+          const totalFrames = Math.min(uploadedAudioBuffer.length, Math.ceil(totalDuration * sr));
+          const chunkFrames = 1024;
+          for (let off = 0; off < totalFrames; off += chunkFrames) {
+            const n = Math.min(chunkFrames, totalFrames - off);
+            const data = new Float32Array(ch * n); // f32-planar layout
+            for (let c = 0; c < ch; c++) data.set(uploadedAudioBuffer.getChannelData(c).subarray(off, off + n), c * n);
+            const ad = new AudioData({
+              format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: ch,
+              timestamp: Math.round((off / sr) * 1e6), data
+            });
+            aenc.encode(ad); ad.close();
+          }
+          await aenc.flush(); aenc.close();
+          audioNote = ' with voiceover audio';
+        }
+
+        muxer.finalize();
+        const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${currentTpl}.mp4`; a.click();
+        st.className = 'status ok'; st.textContent = `Exported 1080x1920 MP4${audioNote}!`;
+      } catch (err) {
+        st.className = 'status err'; st.textContent = `Export failed: ${err.message}`;
+      } finally {
+        previewCanvas.width = prevW; previewCanvas.height = prevH;
+        renderAtTime(currentTime);
+        e.target.disabled = false;
       }
-      await enc.flush(); enc.close(); muxer.finalize();
-      const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${currentTpl}.mp4`; a.click();
-      e.target.disabled = false; st.className = 'status ok'; st.textContent = 'Exported MP4!';
     });
 
+    drawTemplatePreviews();
     switchTemplate(currentTpl);
   </script>
 </body>
