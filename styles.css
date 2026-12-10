@@ -13,6 +13,8 @@
     --danger: #ef4444;
     --success: #22c55e;
     --radius: 16px;
+    /* One clean, strong font for titles, badges, buttons and captions. */
+    --font-title: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -20,7 +22,7 @@ html { scroll-behavior: smooth; }
 
 body {
     margin: 0;
-    font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-family: var(--font-title);
     background: radial-gradient(circle at 50% -10%, rgba(99, 102, 241, 0.16), transparent 45%), var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -644,16 +646,12 @@ html, body {
     display: flex !important;
     order: 3;
     width: 100%;
-    overflow-x: auto;
-    white-space: nowrap;
-    gap: 14px;
-    padding: 6px 2px 2px;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    padding: 2px 2px 0;
     border-top: 1px solid rgba(255, 255, 255, 0.07);
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
     font-size: 13px;
   }
-  .nav-links::-webkit-scrollbar { display: none; }
 
   /* Hero compact spacing */
   .hero {
@@ -712,11 +710,8 @@ html, body {
 
   /* Swipeable example chips */
   .example-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    white-space: nowrap;
+    flex-wrap: wrap;
     padding-bottom: 6px;
-    -webkit-overflow-scrolling: touch;
   }
   .chip {
     flex-shrink: 0;
@@ -803,4 +798,67 @@ details.advanced[open] > summary { color: var(--text); }
   .card { padding: 14px 12px; }
   .brand { font-size: 16px; }
   .nav-inner .btn { padding: 10px 12px; }
+}
+
+/* Steps 13-18 polish: one title font, clear first screen, phone-first,
+   no sideways scroll, big tap targets, cheaper below-fold rendering. */
+h1, h2, h3, .brand, .btn, .chip, .pill, .tpl-badge, .scene-badge,
+.section-title, .price-num, .pop-tag { font-family: var(--font-title); }
+h1, h2, h3, .section-title { font-weight: 800; letter-spacing: -0.02em; }
+.btn, .chip { font-weight: 700; }
+html, body { overflow-x: clip; }
+*, *::before, *::after { min-width: 0; }
+img, canvas, svg, video, input, select, textarea { max-width: 100%; }
+.hero-actions { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.hero-cta { min-height: 52px; padding: 14px 28px; font-size: 16px; border-radius: 14px; }
+.hero-alt { color: var(--muted); font-size: 14px; min-height: 44px; display: inline-flex; align-items: center; }
+.hero-alt:hover { color: var(--text); }
+/* Below-fold sections render only when near the viewport. */
+.section-block, .footer { content-visibility: auto; contain-intrinsic-size: auto 480px; }
+.tpl-card { min-height: 44px; }
+.tpl-card:focus-visible, .btn:focus-visible, a:focus-visible,
+input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+.player-controls #playBtn { flex: 2 1 150px; }
+.player-controls #restartBtn { flex: 1 1 110px; }
+@media (max-width: 680px) {
+  .hero { padding: 22px 0 14px; }
+  .hero-cta { width: 100%; max-width: 340px; }
+  .stage-frame.ratio-9-16 { width: min(72vw, 280px); }
+  .stage-frame.ratio-16-9 { width: 100%; }
+  .billing-bar { flex-direction: column; align-items: stretch; }
+  .switch-pill { width: 100%; }
+  .switch-pill button { flex: 1; min-height: 48px; }
+  .billing-bar .control { justify-content: center; min-height: 52px; }
+  .price-card { padding: 20px 16px; }
+  .price-card .btn { min-height: 52px; font-size: 15px; }
+  .footer-inner { flex-direction: column; align-items: flex-start; }
+  .tpl-preview { width: min(54vw, 200px); }
+}
+@media (max-width: 430px) {
+  .hero h1 { font-size: clamp(24px, 7.2vw, 30px); }
+  .price-num { font-size: 36px; }
+  .index-template-thumb { flex-basis: 80px; width: 80px; }
+}
+@media (max-width: 390px) {
+  .container { padding: 0 11px; }
+  .card { padding: 13px 11px; }
+  .stage-frame.ratio-9-16 { width: min(70vw, 264px); }
+  .tpl-preview { width: min(52vw, 190px); }
+}
+@media (max-width: 360px) {
+  .container { padding: 0 10px; }
+  .brand { font-size: 15px; }
+  .nav-inner .btn { padding: 10px 10px; }
+  .hero h1 { font-size: 24px; }
+  .hero-sub { font-size: 13.5px; }
+  .index-template-thumb { flex-basis: 72px; width: 72px; }
+  .index-template-card { gap: 10px; }
+  .stage-frame.ratio-9-16 { width: min(68vw, 244px); }
+  .player-controls .btn { flex: 1 1 120px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .btn, .tpl-card { transition: none; }
 }

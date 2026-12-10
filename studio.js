@@ -552,12 +552,45 @@ const MotionCore = (() => {
   // is 0 when stationary.
   const wheelBob = (distance, radius = 0.66, amp = 0.016) =>
     amp * Math.abs(Math.sin((distance / Math.max(0.05, radius)) * 2.0));
+  // CAUSE OF MOTION for hauled loads. One haul cycle: crew braces/steps
+  // first (u .12-.52, rope goes taut, strain peaks), only then does the
+  // load break away and follow (u .36-.84); the rest is a held pause.
+  // Displacement is therefore NEVER continuous/free: load progress is
+  // exactly flat outside its window. opts.slip (fraction of one cycle's
+  // step) lets a load on a slope recoil slightly while the crew re-grips,
+  // then the next pull recovers it and advances. Pure function of p.
+  const haulCycle = (p, cycles = 4, opts = {}) => {
+    const x = clamp(p), cyc = Math.max(1, Math.round(cycles));
+    const scaled = x * cyc;
+    const idx = Math.min(cyc - 1, Math.floor(scaled));
+    const u = x >= 1 ? 1 : scaled - idx;
+    const crewStep = smoothstep((u - 0.12) / 0.40);
+    const loadStep = smoothstep((u - 0.36) / 0.48);
+    const slipAmt = (opts.slip || 0) * (idx > 0 && x < 1 ? Math.sin(Math.PI * clamp(u / 0.36)) : 0);
+    const strain = x >= 1 ? 0.18
+      : 0.16 + 0.84 * smoothstep((u - 0.06) / 0.30) * (1 - smoothstep((u - 0.74) / 0.22));
+    const bell = (a, b) => Math.sin(Math.PI * clamp((u - a) / (b - a)));
+    return {
+      crew: (idx + crewStep) / cyc,
+      load: (idx + loadStep - slipAmt) / cyc,
+      strain, phase: u, cycle: idx,
+      stepping: x >= 1 ? 0 : bell(0.12, 0.52),
+      loadMoving: x >= 1 ? 0 : bell(0.36, 0.84),
+      slip: slipAmt / cyc
+    };
+  };
+  // Rope sag (catenary approximated by a parabola in the renderer):
+  // taut under strain, visibly slack at rest. Pure function.
+  const ropeSag = (tension, length) => {
+    const slack = 1 - clamp(tension);
+    return Math.max(0.01, length) * (0.012 + 0.11 * slack * slack);
+  };
   return {
     clamp, lerp, frac, smoothstep, easeIn, easeOut, easeInOut, anticipate,
     settle, launchEase, dropOffset, impactPulse, arcPoint, clearanceHeight,
     clearanceArcPoint, ballistic, surfaceHeight, edgePivotY, groundClampY,
     heavyEase, followThrough, rollRotation, slopePitch,
-    impactShake, swayLag, wheelBob,
+    impactShake, swayLag, wheelBob, haulCycle, ropeSag,
     GAIT, gait, strideSpeed
   };
 })();
@@ -637,6 +670,8 @@ const TK = {
     impactShake: MotionCore.impactShake,
     swayLag: MotionCore.swayLag,
     wheelBob: MotionCore.wheelBob,
+    haulCycle: MotionCore.haulCycle,
+    ropeSag: MotionCore.ropeSag,
     // Gravity arc from->to; opts.height = apex above the chord.
     arc(from, to, t, opts = {}) {
       const a = TK.v3(from), b = TK.v3(to);
@@ -712,11 +747,11 @@ const TK = {
       // metalness 0: stone is a dielectric (metalness tinted/darkened it).
       // roughnessMap breaks up the highlight; scene.environment (set once
       // on the renderer scene) lights every material consistently.
-      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.92, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.45 });
+      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.68, 0.68), roughness: 0.97, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.30 });
     },
     wood(color = '#8b5a2b') {
       const tex = getProceduralTexture('wood', color);
-      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.42, 0.42), roughness: 0.82, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.5 });
+      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.42, 0.42), roughness: 0.90, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.36 });
     },
     metal(color = '#94a3b8', roughness = 0.22) {
       // Brushed/scuffed detail in roughness+normal: bare metalness with a
@@ -730,14 +765,29 @@ const TK = {
     },
     solid(color = '#e2e8f0', roughness = 0.5) {
       const tex = getProceduralTexture('detail');
-      return new THREE.MeshStandardMaterial({ color, roughness: Math.min(1, roughness * 1.2), roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.12, 0.12), metalness: 0.0, envMapIntensity: 0.55 });
+      return new THREE.MeshStandardMaterial({ color, roughness: Math.min(1, roughness * 1.32 + 0.08), roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.16, 0.16), metalness: 0.0, envMapIntensity: 0.40 });
     },
     sail(color = '#dc2626') {
       const tex = getProceduralTexture('sail', color);
-      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.30, 0.30), roughness: 0.86, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.4, side: THREE.DoubleSide });
+      return new THREE.MeshStandardMaterial({ map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.30, 0.30), roughness: 0.94, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide });
     },
     glass(color = '#38bdf8', opacity = 0.24) {
       return new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity, roughness: 0.08, metalness: 0.0, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 1.25, depthWrite: false, side: THREE.DoubleSide });
+    },
+    // Fibrous hemp rope: matte, rough, micro-detail normal (not a wood dowel).
+    rope(color = '#9a7b4f') {
+      const tex = getProceduralTexture('detail');
+      return new THREE.MeshStandardMaterial({ color, roughness: 0.98, roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.30, 0.30), metalness: 0.0, envMapIntensity: 0.25 });
+    },
+    // Sand/earth: dry = fully matte granular; wet = darker-looking via
+    // lower roughness + stronger env reflection (water film on grains).
+    sand(color = '#c8a165', wet = false) {
+      const tex = getProceduralTexture('ground');
+      return new THREE.MeshStandardMaterial({ color, map: tex, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(wet ? 0.25 : 0.55, wet ? 0.25 : 0.55), roughness: wet ? 0.42 : 0.98, roughnessMap: tex.userData.roughnessMap, metalness: 0.0, envMapIntensity: wet ? 0.75 : 0.28 });
+    },
+    water(color = '#1d6f8e') {
+      const tex = getProceduralTexture('water');
+      return new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.90, roughness: 0.18, roughnessMap: tex.userData.roughnessMap, normalMap: tex.userData.normalMap, normalScale: new THREE.Vector2(0.65, 0.65), metalness: 0.0, envMapIntensity: 1.15 });
     },
     glow(color = '#f97316', intensity = 1.3) {
       return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.2 });
@@ -881,10 +931,55 @@ const TK = {
     rope(from, to, r = 0.035, mat) {
       const p1 = TK.v3(from), p2 = TK.v3(to), dir = p2.clone().sub(p1);
       const len = Math.max(0.01, dir.length());
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 7), mat || TK.mat.wood('#8a6d3b'));
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 7), mat || TK.mat.rope());
       m.position.copy(p1).add(p2).multiplyScalar(0.5);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
       return TK.mesh.shadow(m);
+    },
+    // Dynamic hauling rope: N cylinder segments along a sagging parabola
+    // (catenary-ish). update(from, to, {tension, sway}) per frame in the
+    // PARENT's space; tension 1 = taut/near-straight, 0 = deep slack sag.
+    // Temps/points are preallocated: no per-frame allocation.
+    dynamicRope(segments = 12, r = 0.03, mat) {
+      const g = new THREE.Group();
+      const m = mat || TK.mat.rope();
+      const geo = new THREE.CylinderGeometry(r, r, 1, 7);
+      const parts = [];
+      for (let i = 0; i < segments; i++) {
+        const seg = new THREE.Mesh(geo, m);
+        seg.castShadow = false; seg.receiveShadow = false;
+        g.add(seg); parts.push(seg);
+      }
+      const pts = Array.from({ length: segments + 1 }, () => new THREE.Vector3());
+      const dir = new THREE.Vector3(), mid = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+      g.userData.update = (from, to, opts = {}) => {
+        const a = Array.isArray(from) ? pts[0].set(from[0], from[1], from[2]) : from;
+        const b = Array.isArray(to) ? pts[segments].set(to[0], to[1], to[2]) : to;
+        const tension = TK.clamp(opts.tension !== undefined ? opts.tension : 0.7);
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const len = Math.hypot(dx, b.y - a.y, dz) || 0.01;
+        const sag = MotionCore.ropeSag(tension, len) * (opts.sagScale !== undefined ? opts.sagScale : 1);
+        const sway = (opts.sway || 0) * (1 - tension);
+        const px = len > 0.01 ? -dz / len : 0, pz = len > 0.01 ? dx / len : 0;
+        for (let i = 0; i <= segments; i++) {
+          const t = i / segments, bell = 4 * t * (1 - t);
+          pts[i].set(
+            a.x + dx * t + px * sway * bell,
+            a.y + (b.y - a.y) * t - sag * bell,
+            a.z + dz * t + pz * sway * bell
+          );
+        }
+        for (let i = 0; i < segments; i++) {
+          dir.subVectors(pts[i + 1], pts[i]);
+          const segLen = Math.max(0.001, dir.length());
+          mid.addVectors(pts[i], pts[i + 1]).multiplyScalar(0.5);
+          parts[i].position.copy(mid);
+          parts[i].scale.set(1, segLen, 1);
+          parts[i].quaternion.setFromUnitVectors(up, dir.divideScalar(segLen));
+        }
+        return g;
+      };
+      return g;
     },
     // Irregular boulder: icosahedron vertices displaced by a hash of their
     // (quantised) direction, so shared vertices move together and the
@@ -938,56 +1033,105 @@ const TK = {
     },
     human(color = '#38bdf8', scale = 1, hasShield = false, opts = {}) {
       const g = new THREE.Group();
-      const bodyMat = TK.mat.solid(color, 0.55), skinMat = TK.mat.solid(opts.skin || '#f1c27d', 0.55);
+      // Matte cloth/skin (solid() roughness is boosted; 0.55 read as plastic).
+      const bodyMat = TK.mat.solid(color, 0.72), skinMat = TK.mat.solid(opts.skin || '#f1c27d', 0.62);
+      const trimMat = TK.mat.solid(opts.trim || '#334155', 0.7);
+      const darkMat = TK.mat.solid('#241a12', 0.6);
       // Articulated rig: limbs hang from hip/shoulder pivots (not their own
       // centres), with knee/elbow joints and feet. All motion happens on the
       // inner `body` group so walk() never overwrites the position/rotation
-      // scene code sets on the returned group.
+      // scene code sets on the returned group. Joint heights/lengths match
+      // MotionCore.GAIT exactly, so planted-foot gait math is unchanged.
       const body = new THREE.Group();
       g.add(body);
       const makeLeg = (x) => {
         const hip = new THREE.Group(); hip.position.set(x, 0.65, 0);
-        hip.add(TK.mesh.cyl(0.09, 0.075, 0.33, bodyMat, [0, -0.165, 0], 10));
+        hip.add(TK.mesh.cyl(0.095, 0.068, 0.33, bodyMat, [0, -0.165, 0], 10)); // trouser thigh, tapered
         const knee = new THREE.Group(); knee.position.set(0, -0.33, 0);
-        knee.add(TK.mesh.cyl(0.07, 0.055, 0.32, bodyMat, [0, -0.16, 0], 10));
-        knee.add(TK.mesh.box(0.13, 0.05, 0.26, TK.mat.solid('#334155', 0.6), [0, -0.295, 0.05]));
+        knee.add(TK.mesh.sphere(0.062, skinMat, [0, 0, 0.012], 10)); // kneecap
+        knee.add(TK.mesh.cyl(0.062, 0.046, 0.32, skinMat, [0, -0.16, 0], 10)); // bare shin/calf
+        const calf = TK.mesh.sphere(0.066, skinMat, [0, -0.09, -0.028], 10); calf.scale.set(0.9, 1.35, 0.9);
+        knee.add(calf);
+        // Foot: heel + toe box with rounded toe, sole at local y=-0.32.
+        knee.add(TK.mesh.box(0.115, 0.055, 0.24, trimMat, [0, -0.293, 0.045]));
+        const toe = TK.mesh.sphere(0.058, trimMat, [0, -0.30, 0.155], 10); toe.scale.set(0.95, 0.55, 1.15);
+        knee.add(toe);
         hip.add(knee);
         body.add(hip);
         return { hip, knee };
       };
       const makeArm = (x) => {
         const shoulder = new THREE.Group(); shoulder.position.set(x, 0.53, 0);
-        shoulder.add(TK.mesh.cyl(0.075, 0.062, 0.3, bodyMat, [0, -0.15, 0], 10)); // sleeve
+        shoulder.add(TK.mesh.sphere(0.092, bodyMat, [0, 0.01, 0], 12)); // deltoid/shoulder cap
+        shoulder.add(TK.mesh.cyl(0.068, 0.056, 0.3, bodyMat, [0, -0.15, 0], 10)); // sleeve
         const elbow = new THREE.Group(); elbow.position.set(0, -0.3, 0);
-        elbow.add(TK.mesh.cyl(0.055, 0.05, 0.26, skinMat, [0, -0.13, 0], 10));
-        elbow.add(TK.mesh.sphere(0.06, skinMat, [0, -0.28, 0], 10));
+        elbow.add(TK.mesh.sphere(0.052, skinMat, [0, 0, 0], 10));
+        elbow.add(TK.mesh.cyl(0.054, 0.044, 0.26, skinMat, [0, -0.13, 0], 10));
+        // Gripping hand: palm + curled fingers (torus arc) + thumb, so a
+        // rope ending at the hand reads as HELD, not touching a ball.
+        const hand = new THREE.Group(); hand.position.set(0, -0.29, 0.01);
+        const palm = TK.mesh.sphere(0.06, skinMat, [0, 0, 0], 10); palm.scale.set(0.88, 1.18, 0.62);
+        const fingers = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.017, 8, 14, Math.PI * 1.45), skinMat);
+        fingers.position.set(0, -0.035, 0.038); fingers.rotation.set(0.5, 0, Math.PI * 0.78);
+        const thumb = TK.mesh.sphere(0.026, skinMat, [x < 0 ? 0.045 : -0.045, -0.01, 0.04], 8);
+        hand.add(palm, TK.mesh.shadow(fingers), thumb);
+        elbow.add(hand);
         shoulder.add(elbow);
-        return { shoulder, elbow };
+        return { shoulder, elbow, hand };
       };
-      const legL = makeLeg(-0.12), legR = makeLeg(0.12);
+      const legL = makeLeg(-0.115), legR = makeLeg(0.115);
       const upper = new THREE.Group(); upper.position.y = 0.65;
       body.add(upper);
-      upper.add(TK.mesh.box(0.4, 0.2, 0.24, bodyMat, [0, 0.02, 0])); // pelvis bridges the hip gap
-      upper.add(TK.mesh.box(0.42, 0.56, 0.25, bodyMat, [0, 0.32, 0]));
-      upper.add(TK.mesh.box(0.44, 0.09, 0.27, TK.mat.wood('#4a2c11'), [0, 0.09, 0])); // belt breaks the torso slab
-      upper.add(TK.mesh.cyl(0.07, 0.08, 0.14, skinMat, [0, 0.64, 0], 10)); // neck
-      upper.add(TK.mesh.sphere(0.19, skinMat, [0, 0.82, 0], 16));
-      const hair = TK.mesh.sphere(0.198, TK.mat.solid(opts.hair || '#2b2118', 0.8), [0, 0.865, -0.018], 16);
-      hair.scale.set(1, 0.82, 1);
-      upper.add(hair);
-      const armL = makeArm(-0.29), armR = makeArm(0.29);
+      upper.add(TK.mesh.box(0.37, 0.19, 0.23, bodyMat, [0, 0.02, 0])); // pelvis bridges the hip gap
+      // Flared kilt/tunic skirt over the hips (clothing, not a slab torso).
+      const skirt = TK.mesh.cyl(0.205, 0.285, 0.26, bodyMat, [0, -0.06, 0], 14);
+      skirt.scale.set(1.08, 1, 0.78);
+      upper.add(skirt);
+      // Tapered rounded torso + chest/shoulders (was a flat box slab).
+      const torso = TK.mesh.cyl(0.205, 0.165, 0.52, bodyMat, [0, 0.33, 0], 14);
+      torso.scale.set(1.12, 1, 0.68);
+      upper.add(torso);
+      const chest = TK.mesh.sphere(0.21, bodyMat, [0, 0.53, 0.01], 14); chest.scale.set(1.18, 0.62, 0.72);
+      upper.add(chest);
+      const belt = TK.mesh.cyl(0.185, 0.195, 0.085, TK.mat.wood('#4a2c11'), [0, 0.10, 0], 14);
+      belt.scale.set(1.1, 1, 0.72);
+      upper.add(belt);
+      upper.add(TK.mesh.cyl(0.115, 0.15, 0.09, trimMat, [0, 0.60, 0], 12)); // collar
+      upper.add(TK.mesh.cyl(0.058, 0.068, 0.13, skinMat, [0, 0.66, 0], 10)); // neck
+      // Head: smaller than the old 0.38-diameter ball, with jaw/nose/eyes/
+      // brows/mouth/ears and a hair CAP (top/back only, face stays visible).
+      const head = TK.mesh.sphere(0.158, skinMat, [0, 0.845, 0], 18); head.scale.set(0.94, 1.1, 0.98);
+      upper.add(head);
+      const jaw = TK.mesh.sphere(0.105, skinMat, [0, 0.745, 0.035], 12); jaw.scale.set(0.92, 0.8, 0.9);
+      upper.add(jaw);
+      const nose = TK.mesh.cone(0.028, 0.085, skinMat, [0, 0.83, 0.155], 8); nose.rotation.x = Math.PI / 2.25;
+      upper.add(nose);
+      [-0.056, 0.056].forEach(ex => {
+        upper.add(TK.mesh.sphere(0.019, darkMat, [ex, 0.885, 0.138], 8)); // eye
+        const brow = TK.mesh.box(0.058, 0.013, 0.014, darkMat, [ex, 0.925, 0.14]);
+        brow.rotation.z = ex < 0 ? -0.14 : 0.14; // slight strain frown
+        upper.add(brow);
+        upper.add(TK.mesh.sphere(0.032, skinMat, [ex * 2.55, 0.845, 0], 8)); // ear
+      });
+      upper.add(TK.mesh.box(0.052, 0.012, 0.012, TK.mat.solid('#7c3f36', 0.6), [0, 0.762, 0.128])); // mouth
+      const hairGeo = new THREE.SphereGeometry(0.166, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      const hair = new THREE.Mesh(hairGeo, TK.mat.solid(opts.hair || '#2b2118', 0.85));
+      hair.position.set(0, 0.862, -0.014); hair.rotation.x = -0.22; hair.scale.set(0.98, 1.05, 1.02);
+      upper.add(TK.mesh.shadow(hair));
+      const armL = makeArm(-0.27), armR = makeArm(0.27);
       upper.add(armL.shoulder, armR.shoulder);
       if (hasShield) {
-        const helmet = TK.mesh.cone(0.22, 0.28, TK.mat.gold('#d97706'), [0, 0.97, 0], 12);
-        const shield = TK.mesh.cyl(0.34, 0.34, 0.06, TK.mat.gold('#b45309'), [-0.36, 0.27, 0.15], 18);
+        const helmet = TK.mesh.cone(0.19, 0.27, TK.mat.gold('#d97706'), [0, 1.0, 0], 12);
+        const shield = TK.mesh.cyl(0.32, 0.32, 0.06, TK.mat.gold('#b45309'), [-0.34, 0.27, 0.16], 18);
         shield.rotation.x = Math.PI / 2;
-        const spear = TK.mesh.cyl(0.025, 0.025, 1.9, TK.mat.wood(), [0.36, 0.45, 0.1], 8);
+        const spear = TK.mesh.cyl(0.024, 0.024, 1.9, TK.mat.wood(), [0.31, 0.45, 0.07], 8);
         upper.add(helmet, shield, spear);
       }
       const shadow = TK.motion.contactShadow(0.36, 0.42);
       g.add(shadow);
       g.scale.setScalar(scale);
       g.userData.parts = { body, upper, legL, legR, armL, armR, shadow };
+      g.userData.hands = { left: armL.hand, right: armR.hand }; // rope endpoints grip HERE
       // Planted-foot gait (MotionCore.gait): stance foot sweeps back evenly
       // and stays on the ground, swing foot folds clear, body bobs/sways.
       // Move the group at TK.motion.strideSpeed(scale, speed) units/sec in
@@ -1004,8 +1148,10 @@ const TK = {
         armR.shoulder.rotation.x = gt.armR * a * (hasShield ? 0.4 : 1);
         armL.elbow.rotation.x = -gt.elbowL * a;
         armR.elbow.rotation.x = -gt.elbowR * a;
+        armL.shoulder.rotation.z = 0.06; armR.shoulder.rotation.z = -0.06;
         body.position.y = gt.bob * a;
         body.position.x = 0.02 * Math.sin(t * speed) * a;
+        body.position.z = 0;
         body.rotation.z = gt.sway * a;
         upper.rotation.y = gt.yaw * a;
         upper.rotation.x = gt.lean * a;
@@ -1027,6 +1173,73 @@ const TK = {
         armR.elbow.rotation.x = -0.18 + breathe * 0.03;
         legL.hip.rotation.x = 0.03; legR.hip.rotation.x = -0.03;
         legL.knee.rotation.x = 0.04; legR.knee.rotation.x = 0.02;
+        armL.shoulder.rotation.z = 0.07; armR.shoulder.rotation.z = -0.07;
+        body.position.x = 0; body.position.z = 0; upper.rotation.z = 0;
+      };
+      // HAULING pose (backward compatible addition): lean INTO the load,
+      // both hands gripping a rope at chest height in front, staggered
+      // braced feet; blends to planted-foot gait while `stepping` > 0.
+      // strain 0..1 (from TK.motion.haulCycle), phase = gait phase (rad).
+      // Facing is local +Z (direction of travel); rope comes over the
+      // shoulder to the hands. Hand grip point ~= local [+-0.10, 1.02, 0.52].
+      g.userData.pull = (strain = 0.7, stepping = 0, phase = 0) => {
+        const st = TK.clamp(strain), step = TK.clamp(stepping);
+        const gt = MotionCore.gait(phase);
+        const lean = 0.16 + 0.40 * st;
+        upper.rotation.x = lean;
+        upper.rotation.y = 0.05 * Math.sin(phase) * step;
+        upper.rotation.z = 0.02 * Math.sin(phase * 0.5) * st;
+        body.position.y = -0.045 * st + gt.bob * step;
+        body.position.x = 0.015 * Math.sin(phase) * step;
+        body.position.z = -0.055 * st; // hips hang back against the rope
+        body.rotation.z = gt.sway * step;
+        // Arms converge on the rope; hands draw toward the chest as strain
+        // peaks (the visible heave), reach forward again as it eases.
+        const reach = -1.18 + 0.22 * st;
+        armL.shoulder.rotation.x = reach + gt.armL * 0.18 * step;
+        armR.shoulder.rotation.x = reach + gt.armR * 0.18 * step;
+        armL.shoulder.rotation.z = 0.30; armR.shoulder.rotation.z = -0.30;
+        armL.elbow.rotation.x = -0.28 - 0.42 * st;
+        armR.elbow.rotation.x = -0.28 - 0.42 * st;
+        // Braced stagger (front foot planted, back leg driving) <-> gait.
+        legL.hip.rotation.x = TK.lerp(-0.40, gt.legL.hip, step);
+        legL.knee.rotation.x = TK.lerp(0.34, gt.legL.knee, step);
+        legR.hip.rotation.x = TK.lerp(0.44, gt.legR.hip, step);
+        legR.knee.rotation.x = TK.lerp(0.14, gt.legR.knee, step);
+        shadow.scale.setScalar(0.38);
+        shadow.material.opacity = 0.44;
+      };
+      // PUSHING pose: arms extended to the load, lean through the hands.
+      g.userData.push = (strain = 0.7, stepping = 0, phase = 0) => {
+        const st = TK.clamp(strain), step = TK.clamp(stepping);
+        const gt = MotionCore.gait(phase);
+        upper.rotation.x = 0.22 + 0.34 * st;
+        upper.rotation.y = 0; upper.rotation.z = 0;
+        body.position.set(0, -0.03 * st + gt.bob * step, 0.04 * st);
+        body.rotation.z = gt.sway * step;
+        armL.shoulder.rotation.x = -1.32 + gt.armL * 0.15 * step;
+        armR.shoulder.rotation.x = -1.32 + gt.armR * 0.15 * step;
+        armL.shoulder.rotation.z = 0.14; armR.shoulder.rotation.z = -0.14;
+        armL.elbow.rotation.x = -0.12 - 0.10 * st;
+        armR.elbow.rotation.x = -0.12 - 0.10 * st;
+        legL.hip.rotation.x = TK.lerp(-0.34, gt.legL.hip, step);
+        legL.knee.rotation.x = TK.lerp(0.30, gt.legL.knee, step);
+        legR.hip.rotation.x = TK.lerp(0.48, gt.legR.hip, step);
+        legR.knee.rotation.x = TK.lerp(0.16, gt.legR.knee, step);
+      };
+      // GRIP/CLIMB pose: both hands up gripping a rope overhead in front,
+      // knees bent around it. amount 0..1.
+      g.userData.grip = (amount = 1, t = 0) => {
+        const a = TK.clamp(amount);
+        upper.rotation.x = 0.14 * a; upper.rotation.y = 0; upper.rotation.z = 0.03 * Math.sin(t * 2.1) * a;
+        body.position.set(0, -0.02 * a, 0.03 * a);
+        body.rotation.z = 0.02 * Math.sin(t * 1.7) * a;
+        armL.shoulder.rotation.x = TK.lerp(-0.2, -2.45, a);
+        armR.shoulder.rotation.x = TK.lerp(-0.2, -2.30, a);
+        armL.shoulder.rotation.z = 0.22 * a; armR.shoulder.rotation.z = -0.22 * a;
+        armL.elbow.rotation.x = -0.38 * a; armR.elbow.rotation.x = -0.52 * a;
+        legL.hip.rotation.x = -0.55 * a; legL.knee.rotation.x = 0.85 * a;
+        legR.hip.rotation.x = 0.18 * a; legR.knee.rotation.x = 0.45 * a;
       };
       return g;
     },
@@ -1179,12 +1392,17 @@ const TK = {
         b.start = (b.layer / layers) * 0.58 + (h - Math.floor(h)) * 0.06;
         b.dur = 0.12;
       });
+      let _lastStackP = null;
       g.userData.animateStack = (p) => {
+        if (p === _lastStackP) return; // unchanged frame: no matrix rewrites
+        _lastStackP = p;
         blocks.forEach((b, i) => {
           const q = (p - b.start) / b.dur;
+          if ((q <= 0 && b._hidden) || (q > 1.35 && b._done)) return; // settled/hidden: skip
+          b._hidden = q <= 0; b._done = q > 1.35;
           // Gravity fall (accelerating), then a squash settle on contact.
           // y is clamped at the slot: a block can never sink into the stack.
-          const y = b.py + MotionCore.dropOffset(q, 5.6);
+          const y = b.py + MotionCore.dropOffset(q, 0.62); // placed from just above the slot, not dropped from the sky
           const pulse = MotionCore.impactPulse(q);
           const squashY = 1 - pulse * 0.055;
           // Centre shifts with squash so the block's bottom stays planted
@@ -1195,8 +1413,7 @@ const TK = {
           dummy.rotation.set(0, q > 0 && q < 1 ? (1 - q) * (seededHash(Math.round((b.px + 9) * 40) + Math.round((b.pz + 9) * 7), 29) - 0.5) * 0.07 : 0, 0);
           if (q <= 0) dummy.scale.setScalar(0.0001);
           else {
-            // Grow in over the first slice of the fall instead of popping
-            // into existence at full size 5.6 units up; lateral squash
+            // Grow in over the first slice instead of popping into existence; lateral squash
             // stays inside the 4% mortar gap so neighbours never overlap.
             const grow = Math.min(1, q / 0.18);
             dummy.scale.set((1 + pulse * 0.03) * grow, squashY * grow, (1 + pulse * 0.03) * grow);
@@ -1210,7 +1427,7 @@ const TK = {
         capstone.visible = capQ > 0;
         const capPulse = MotionCore.impactPulse(capQ);
         const capSquashY = 1 - capPulse * 0.08;
-        capstone.position.y = Math.max(capY, capY + MotionCore.dropOffset(capQ, 5.5)) + (capSquashY - 1) * 0.375;
+        capstone.position.y = Math.max(capY, capY + MotionCore.dropOffset(capQ, 0.85)) + (capSquashY - 1) * 0.375;
         capstone.scale.set(1 + capPulse * 0.05, capSquashY, 1 + capPulse * 0.05);
         // Dust only on contact: capstone landing (capQ=1 at p=0.90) and a
         // low base puff as the stack completes. Age in approx. seconds.
@@ -1292,19 +1509,24 @@ const TK = {
       tailPivot.add(tail);
       tailPivot.rotation.z = 0.22;
       body.add(tailPivot);
+      const soldiers = [];
       if (opts.xray) {
         body.add(TK.mesh.box(3.6, 0.14, 2.0, woodDark, [0, 2.42, 0]));
         for (let i = 0; i < 10; i++) {
           const s = TK.mesh.human('#dc2626', 0.6, true);
           s.position.set(-1.3 + Math.floor(i / 2) * 0.65, 2.48, i % 2 === 0 ? -0.42 : 0.42);
           body.add(s);
+          soldiers.push(s);
         }
         body.add(TK.mesh.box(1.1, 0.12, 1.1, TK.mat.glow('#ef4444', 1.3), [0, 2.34, 0]));
       }
       TK.mesh.shadow(g); // belly/ribs are raw meshes: give them shadows too (glass/blobs excluded)
       // Roll by DISTANCE travelled: slip-free wheels, body bob locked to
       // wheel rotation, tail/head lag. Pure function of distance.
+      let _lastRoll = null;
       g.userData.animateRoll = (distance) => {
+        if (distance === _lastRoll) return;
+        _lastRoll = distance;
         const rot = MotionCore.rollRotation(distance, g.userData.wheelRadius);
         wheels.forEach(w => { w.rotation.z = rot; });
         body.position.y = MotionCore.wheelBob(distance, g.userData.wheelRadius, 0.02);
@@ -1314,6 +1536,8 @@ const TK = {
         tailPivot.rotation.x = Math.sin(distance * 1.6 - 0.5) * 0.05;
       };
       g.userData.animateRoll(0);
+      // Hidden crew breathe/shift (xray shot); no-op when not xray.
+      g.userData.idleCrew = (t) => soldiers.forEach((s, i) => s.userData.idle(t + i * 0.7));
       return g;
     },
 
@@ -1373,6 +1597,8 @@ const TK = {
       const rel = [releasePos[0], releasePos[1] - 4.1];
       const relLen = Math.hypot(rel[0], rel[1]) || 1;
       const releaseVel = [(rel[1] / relLen) * 5.7, (-rel[0] / relLen) * 5.7, 0];
+      const _probe = MotionCore.ballistic(releasePos, releaseVel, 10, { radius: 0.44, bounce: 0.15 });
+      const landImpact = MotionCore.ballistic(releasePos, releaseVel, _probe.impactTime || 0, { radius: 0.44, bounce: 0.15 });
       g.userData.projectile = projectile;
       g.userData.animateSwing = (p) => {
         const q = (p - 0.28) / 0.45;
@@ -1412,8 +1638,7 @@ const TK = {
           // Frame recoil at release + dust where the stone first lands.
           const shake = MotionCore.impactShake(dt, 900);
           frame.position.set(shake.x * 0.5, Math.abs(shake.y) * 0.35, 0);
-          const land = MotionCore.ballistic(releasePos, releaseVel, flight.impactTime || 0, { radius: 0.44, bounce: 0.15 });
-          landDust.position.set(land.pos[0], 0.1, 0);
+          landDust.position.set(landImpact.pos[0], 0.1, 0); // precomputed once above
           landDust.userData.update(dt - (flight.impactTime || 0));
         }
         projShadow.userData.update(0);
@@ -1430,32 +1655,42 @@ const TK = {
       pivot.add(TK.mesh.cyl(0.28, 0.52, 5.2, stone, [0, 2.6, 0], 4).rotateY(Math.PI / 4));
       pivot.add(TK.mesh.cone(0.4, 0.65, TK.mat.gold('#facc15'), [0, 5.5, 0], 4).rotateY(Math.PI / 4));
       g.add(TK.mesh.box(1.6, 0.5, 1.6, TK.mat.stone('#94a3b8'), [0, 0.25, 0]));
-      // Hauling ropes from the shaft to ground anchors, re-aimed per frame
-      // (a rope parented to the pivot would sweep its anchor through air).
-      const ropeA = TK.mesh.rope([0, 4, 0], [3.4, 0.05, 1.6], 0.035);
-      const ropeB = TK.mesh.rope([0, 4, 0], [3.4, 0.05, -1.6], 0.035);
+      // Hauling crew: the obelisk rises ONLY because these workers pull.
+      // Ropes run shaft -> each crew pair's hands (dynamic, sag under low
+      // tension); crew steps back first, load follows (haulCycle).
+      const ropeA = TK.mesh.dynamicRope(12, 0.035);
+      const ropeB = TK.mesh.dynamicRope(12, 0.035);
       const raiseDust = TK.fx.dustBurst([0, 0.12, 0], 1.8, '#d9c49a');
       g.add(ropeA, ropeB, raiseDust);
-      const aimRope = (rope, from, to) => {
-        const dir = new THREE.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-        const len = Math.max(0.01, dir.length());
-        rope.position.set((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2);
-        rope.scale.set(1, len / rope.geometry.parameters.height, 1);
-        rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-      };
+      const crew = [];
+      [[3.15, 1.55], [3.95, 1.85], [3.15, -1.55], [3.95, -1.85]].forEach(([cx, cz]) => {
+        const w = TK.mesh.human('#f59e0b', 0.62);
+        w.position.set(cx, 0, cz);
+        w.rotation.y = Math.PI / 2; // facing +x, away from the shaft, leaning into the rope
+        g.add(w);
+        crew.push({ w, cx, cz });
+      });
       g.userData.animateRaise = (p) => {
+        const haul = MotionCore.haulCycle(p, 3);
         // Haul up with a slight overshoot past vertical, then settle back:
         // heavy things do not stop dead on the mark. Pivot height tracks
         // the shaft's underside: lying, it rests on the ground; vertical,
         // its base sits ON the 0.5-high pedestal instead of inside it.
-        const rot = TK.lerp(1.25, 0, MotionCore.settle(p, 0.55));
+        // Rotation is driven by haul.load: flat while the crew re-grips.
+        const rot = TK.lerp(1.25, 0, MotionCore.settle(haul.load, 0.55));
         pivot.rotation.z = rot;
-        const s = Math.sin(Math.abs(rot));
-        pivot.position.y = 0.46 * s + 0.5 * (1 - s);
-        // Shaft attach point (local [0,4.3,0] rotated by pivot) -> anchors.
+        const sn = Math.sin(Math.abs(rot));
+        pivot.position.y = 0.46 * sn + 0.5 * (1 - sn);
         const ax = -Math.sin(rot) * 4.3, ay = pivot.position.y + Math.cos(rot) * 4.3;
-        aimRope(ropeA, [ax, ay, 0], [3.4, 0.05, 1.6]);
-        aimRope(ropeB, [ax, ay, 0], [3.4, 0.05, -1.6]);
+        const back = haul.crew * 0.55; // crew steps back as they haul
+        const phase = (back / TK.motion.strideSpeed(0.62, 7)) * 7;
+        crew.forEach((c, i) => {
+          c.w.position.x = c.cx + back;
+          c.w.userData.pull(haul.strain, haul.stepping, phase + i * 0.4);
+        });
+        // Rope to the nearer pair's grip point (hand ~= +0.34x, 0.66y at scale .62)
+        ropeA.userData.update([ax, ay, 0], [crew[1].w.position.x + 0.34, 0.66, crew[1].cz], { tension: 0.25 + 0.75 * haul.strain });
+        ropeB.userData.update([ax, ay, 0], [crew[3].w.position.x + 0.34, 0.66, crew[3].cz], { tension: 0.25 + 0.75 * haul.strain });
         raiseDust.userData.update((p - 0.93) * 6); // dust as it seats home
       };
       g.userData.animateRaise(0);
@@ -1475,7 +1710,8 @@ const TK = {
       [-0.72, 0.72].forEach(z => {
         hull.add(TK.mesh.box(len * 0.62, 0.1, 0.14, TK.mat.wood('#4a2c11'), [0, 1.58, z]));
       });
-      hull.add(TK.mesh.box(len * 0.62, 0.1, 1.5, TK.mat.wood('#8b5a2b'), [0, 1.62, 0])); // deck
+      [-0.58, 0.58].forEach(z => hull.add(TK.mesh.box(len * 0.62, 0.1, 0.42, TK.mat.wood('#8b5a2b'), [0, 1.62, z]))); // side decks, open centre for rowers
+      [-1.5, 0, 1.5].forEach(x => hull.add(TK.mesh.box(0.34, 0.09, 1.35, TK.mat.wood('#8b5a2b'), [x, 1.08, 0]))); // rowing benches
       hull.add(TK.mesh.cyl(0.11, 0.14, 4.8, wood, [0, 2.7, 0], 12));
       // Billowing striped sail: segmented plane, vertices displaced by a
       // belly curve + travelling ripple in animateRow (deterministic in t).
@@ -1523,11 +1759,26 @@ const TK = {
           pivot.add(oar);
           const blade = TK.mesh.box(0.05, 0.62, 0.2, wood, [0, -2.32, 0]);
           pivot.add(blade);
-          pivot.rotation.x = side > 0 ? 0.95 : -0.95;
+          // Inboard handle the rowers actually grip (oars must not row themselves)
+          pivot.add(TK.mesh.cyl(0.028, 0.032, 0.58, wood, [0, 0.29, 0], 8)); // handle end lands at rower hands
+          // Sign: blade must go OUTBOARD+down. (The old sign crossed every
+          // oar through the hull to the opposite side.)
+          pivot.rotation.x = side > 0 ? -0.95 : 0.95;
           hull.add(pivot);
           oars.push({ pivot, side });
         });
       }
+      // Rowers on the benches, facing the stern (-x), hands to the oar
+      // handles: the visible cause of the rowing/surge. Legs are inside
+      // the hull; torsos/heads/arms work above the gunwale.
+      const rowers = [];
+      [-1.5, 0, 1.5].forEach(x => [-0.36, 0.36].forEach(z => {
+        const r = TK.mesh.human('#b45309', 0.58);
+        r.position.set(x, 0.78, z);
+        r.rotation.y = -Math.PI / 2; // face stern
+        hull.add(r);
+        rowers.push(r);
+      }));
       // Foam collar at the waterline + wake streak astern: sells buoyancy
       // and forward motion even when the hull itself barely translates.
       const foamMat = new THREE.MeshBasicMaterial({
@@ -1544,7 +1795,10 @@ const TK = {
       wake.position.set(-len * 0.62, 0.06, 0);
       wake.renderOrder = 2;
       g.add(wake);
+      let _lastRowT = null;
       g.userData.animateRow = (t) => {
+        if (t === _lastRowT) return;
+        _lastRowT = t;
         // Heave + pitch + roll at incommensurate rates, plus a surge tied
         // to the rowing drive so the hull answers each stroke.
         const u = MotionCore.frac(t * 0.55);
@@ -1574,9 +1828,10 @@ const TK = {
           o.pivot.rotation.z = (drive - 0.5) * 0.7;
           // Recovery lift INCREASES |rotation.x| (blade swings up/out of
           // the water); subtracting it drove blades deeper instead.
-          o.pivot.rotation.x = Math.sign(o.side) * (0.95 + lift);
+          o.pivot.rotation.x = -Math.sign(o.side) * (0.95 + lift);
         });
         // Foam pulses with each drive; wake stretches behind the stern.
+        rowers.forEach((r, i) => r.userData.pull(0.25 + 0.75 * drive, 0, t * 3.4 + i * 0.15));
         foam.material.opacity = 0.30 + drive * 0.20;
         foam.position.y = 0.07 + hull.position.y * 0.35; // partly follows heave
         wake.material.opacity = 0.16 + drive * 0.22;
@@ -1634,7 +1889,11 @@ const TK = {
       });
       const impactDust = TK.fx.dustBurst([(opts.x ?? 1.5) + 0.5, 1.1, 0], 2.6, '#c8bfae');
       g.add(impactDust);
+      let _lastImpactKey = null;
       g.userData.animateImpact = (p, impactAt = 0.35) => {
+        const key = p + ':' + impactAt;
+        if (key === _lastImpactKey) return;
+        _lastImpactKey = key;
         impactDust.userData.update(p < impactAt ? -1 : (p - impactAt) * 2.8);
         if (p < impactAt) {
           bricks.forEach(b => { b.mesh.position.set(b.x0, b.y0, b.z0); b.mesh.rotation.set(0, 0, 0); });
@@ -1885,33 +2144,43 @@ const TK = {
       ctx.roundRect(12, 12, c.width - 24, c.height - 24, 24);
       ctx.fill(); ctx.stroke();
 
-      const titleStr = String(text), maxTextW = c.width - 64;
-      let titleFont = 44;
-      ctx.font = `900 ${titleFont}px system-ui, -apple-system, sans-serif`;
+      // Clean, strong grotesque only (Arial Black / Helvetica / system-ui):
+      // never a handwriting or display-script face for labels/titles.
+      const LABEL_FONT = '"Arial Black", "Helvetica Neue", system-ui, -apple-system, sans-serif';
+      const titleStr = String(text).toUpperCase(), maxTextW = c.width - 64;
+      let titleFont = 42;
+      ctx.font = `900 ${titleFont}px ${LABEL_FONT}`;
+      try { ctx.letterSpacing = '1px'; } catch {}
       const mW = ctx.measureText(titleStr).width;
       if (mW > maxTextW) {
         titleFont = Math.max(20, Math.floor(titleFont * (maxTextW / mW)));
-        ctx.font = `900 ${titleFont}px system-ui, -apple-system, sans-serif`;
+        ctx.font = `900 ${titleFont}px ${LABEL_FONT}`;
       }
-      ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = Math.max(4, titleFont * 0.16);
+      ctx.strokeText(titleStr, c.width / 2, subtext ? 64 : c.height / 2 + 2);
+      ctx.fillStyle = '#ffffff';
       ctx.fillText(titleStr, c.width / 2, subtext ? 64 : c.height / 2 + 2);
 
       if (subtext) {
         const subStr = String(subtext);
         let subFont = 28;
-        ctx.font = `700 ${subFont}px system-ui, -apple-system, sans-serif`;
+        ctx.font = `800 ${subFont}px "Helvetica Neue", system-ui, -apple-system, sans-serif`;
         const subW = ctx.measureText(subStr).width;
         if (subW > maxTextW) {
           subFont = Math.max(16, Math.floor(subFont * (maxTextW / subW)));
-          ctx.font = `700 ${subFont}px system-ui, -apple-system, sans-serif`;
+          ctx.font = `800 ${subFont}px "Helvetica Neue", system-ui, -apple-system, sans-serif`;
         }
         ctx.fillStyle = color;
         ctx.fillText(subStr, c.width / 2, 126);
       }
 
       const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
       const aspect = c.width / c.height;
       sprite.scale.set(0.95 * aspect, 0.95, 1);
@@ -2032,26 +2301,27 @@ BUILT-IN TOONKIT (\`TK\`) HIGH-DETAIL PREFABS & HELPERS (USE THESE TO KEEP CODE 
   - \`const pyr = TK.prefab.pyramid({ layers: 11, color: '#dfb873' });\` -> \`pyr.userData.animateStack(p)\`
   - \`const horse = TK.prefab.trojanHorse({ xray: false });\` -> \`horse.userData.animateRoll(distanceTravelled)\` (slip-free wheels + body bob + tail lag; move it with \`heavyEase\`) (Set \`xray: true\` for X-ray cutaway with 10 soldiers inside!)
   - \`const treb = TK.prefab.trebuchet();\` -> \`treb.userData.animateSwing(p)\`
-  - \`const obelisk = TK.prefab.obelisk({ color: '#d97706' });\` -> \`obelisk.userData.animateRaise(p)\`
-  - \`const ship = TK.prefab.ship({ length: 7.4, sailColor: '#dc2626' });\` -> \`ship.userData.animateRow(localT)\`
+  - \`const obelisk = TK.prefab.obelisk({ color: '#d97706' });\` -> \`obelisk.userData.animateRaise(p)\` (built-in hauling crew + ropes; allow ~4.6 units of crew footprint at +x)
+  - \`const ship = TK.prefab.ship({ length: 7.4, sailColor: '#dc2626' });\` -> \`ship.userData.animateRow(localT)\` (built-in rowers gripping oar handles, sail + wake)
   - \`const wall = TK.prefab.castleWall({ rows: 8, cols: 8, x: 1.5 });\` -> \`wall.userData.animateImpact(p, 0.35)\`
   - \`const rocket = TK.prefab.rocket({ color: '#f8fafc' });\` -> \`rocket.userData.animateLaunch(localT, p)\`
 - Compound Meshes (\`TK.mesh\`):
   - \`box(w,h,d,mat,[x,y,z])\`, \`cyl(rT,rB,h,mat,[x,y,z],segs)\`, \`cone(r,h,mat,[x,y,z],segs)\`, \`sphere(r,mat,[x,y,z],segs)\`
   - \`fortress(w,d,h,mat,[x,y,z])\`, \`bridge(len,w,h,arches,mat,[x,y,z])\`, \`stairs(w,h,d,steps,mat,[x,y,z])\`, \`wheel(r,thick,spokes,mat,[x,y,z])\`, \`arch(w,h,d,mat,[x,y,z])\`, \`dome(r,mat,[x,y,z],cutHalf)\`, \`column(r,h,mat,[x,y,z])\`, \`gear(r,teeth,thick,mat,[x,y,z])\`, \`boatHull(len,w,h,mat,[x,y,z])\`, \`plinth(w,d,hex)\`
-  - \`rope([x1,y1,z1],[x2,y2,z2],r)\` rigging/guy-ropes/slings, \`rock(r,hex,[x,y,z])\` irregular boulder, \`tree(scale)\` (\`tree.userData.update(localT)\` sway)
-  - \`human(hex,scale,hasShield)\` (\`h.userData.walk(localT)\` ONLY while actually translating at \`strideSpeed\`; stationary figures use \`h.userData.idle(localT)\`), \`palmTree(scale)\` (\`palm.userData.update(localT)\`)
+  - \`rope([x1,y1,z1],[x2,y2,z2],r)\` static rigging/slings, \`dynamicRope(segments,r)\` -> \`rope.userData.update(from,to,{tension,sway})\` sagging hauling rope (tension 1=taut, 0=slack), \`rock(r,hex,[x,y,z])\` irregular boulder, \`tree(scale)\` (\`tree.userData.update(localT)\` sway)
+  - \`human(hex,scale,hasShield)\` (\`h.userData.walk(localT)\` ONLY while actually translating at \`strideSpeed\`; stationary \`h.userData.idle(localT)\`; hauling \`h.userData.pull(strain, stepping, gaitPhase)\` lean+grip+braced feet; \`h.userData.push(strain, stepping, phase)\`; \`h.userData.grip(amount, localT)\` hands up on a rope; grip points at \`h.userData.hands.left/right\`), \`palmTree(scale)\` (\`palm.userData.update(localT)\`)
 - Effects (\`TK.fx\`): \`fire([x,y,z], scale)\`, \`smoke([x,y,z], scale, hex)\`, \`beam([x1,y1,z1], [x2,y2,z2], hex, r)\`, \`waterRipples([x,y,z], maxR, hex)\`, \`crowd(count, radius, hex, scale, hasShield, {radiusZ})\` (ellipse ring for long objects), \`dustBurst([x,y,z], scale, hex)\` -> \`dust.userData.update(ageSeconds)\` on impacts/landings only
-- Materials (\`TK.mat\`): \`stone(hex)\`, \`wood(hex)\`, \`metal(hex, rough)\`, \`gold(hex)\`, \`solid(hex, rough)\`, \`sail(hex)\` striped sailcloth, \`glass(hex, opacity)\`, \`glow(hex, intensity)\`
+- Materials (\`TK.mat\`): \`stone(hex)\`, \`wood(hex)\`, \`metal(hex, rough)\`, \`gold(hex)\`, \`solid(hex, rough)\`, \`sail(hex)\` striped sailcloth, \`rope(hex)\` fibrous hemp, \`sand(hex, wet)\` dry/wet sand, \`water(hex)\`, \`glass(hex, opacity)\`, \`glow(hex, intensity)\`
 - Overlays (\`TK.ui\`): \`label(title, [x,y,z], hex, subtext, stemH)\`, \`dimensionLine(p1, p2, text, hex)\`, \`arrow3D(p1, p2, hex)\`
 - Motion (\`TK.motion\`, all deterministic functions of \`localT\` / \`p\`):
   - \`TK.motion.clearanceArc(from, to, t, obstacles, {margin, height})\` -> Vector3 path that clears colliders \`[{x, z, top, radius}]\`; \`TK.motion.arc(from, to, t, {height})\` / \`TK.motion.projectile(from, to, t, {height})\` for thrown objects; \`TK.motion.ballistic(from, vel, dt, {radius, bounce})\` -> \`{position, landed, rolling}\` for free flight that bounces/rolls on the ground.
   - Easings: \`TK.easeIn(t)\` (accelerates: throws/launches), \`TK.anticipate(t)\` (wind-up), \`TK.settle(t)\` (overshoot then stop), \`TK.launchEase(t)\` (wind-up, accelerate through release, follow-through). \`TK.motion.dropOffset(q, h)\` + \`TK.motion.impactPulse(q)\` for gravity drops with a squash settle; \`TK.motion.clampToGround(obj, groundY, halfHeight)\`; \`TK.motion.surfaceHeight(profileFn, x, halfWidth)\` to rest objects ON steps/ramps; \`TK.motion.edgePivotY(halfW, halfH, angle)\` for levering blocks.
   - \`TK.fx.contactShadow(radius, opacity, [x,y,z])\` and \`TK.motion.groundShadow(obj, {radius})\` (then \`shadow.userData.update(groundY)\` per frame) to ground moving objects; \`TK.motion.strideSpeed(scale, speed)\` = ground speed matching \`human.userData.walk(localT, speed)\` with no foot skating.
-  - Weight & overlap: \`TK.motion.heavyEase(p)\` for hauling/raising heavy loads (slow breakaway, long braking); \`TK.motion.followThrough(u => primary(u), p, lag)\` so ropes/sails/tails/buckets trail the main motion; \`TK.motion.rollRotation(distance, radius)\` for slip-free wheels/boulders; \`TK.motion.slopePitch(profileFn, x, halfWidth)\` to tilt loads bridging ramps/steps; \`TK.motion.swayLag(localT, freq, lag, amp)\` for secondary sway; camera \`shakeAt\` + \`shakeAmp\` scaled by impact mass (capstone ~0.13, wall hit ~0.26).
+  - Hauling: \`TK.motion.haulCycle(p, cycles, {slip})\` -> \`{crew, load, strain, stepping, loadMoving, phase}\`: crew steps/leans first, load breaks away after and is FLAT between pulls (slip = recoil on a slope while re-gripping). Drive crew position from \`crew\`, load from \`load\`, pose from \`pull(strain, stepping, phase)\`, rope tension from \`strain\`.\n  - Weight & overlap: \`TK.motion.heavyEase(p)\` for hauling/raising heavy loads (slow breakaway, long braking); \`TK.motion.followThrough(u => primary(u), p, lag)\` so ropes/sails/tails/buckets trail the main motion; \`TK.motion.rollRotation(distance, radius)\` for slip-free wheels/boulders; \`TK.motion.slopePitch(profileFn, x, halfWidth)\` to tilt loads bridging ramps/steps; \`TK.motion.swayLag(localT, freq, lag, amp)\` for secondary sway; camera \`shakeAt\` + \`shakeAmp\` scaled by impact mass (capstone ~0.13, wall hit ~0.26).
   - GLB models: \`TK.gltf.add(name, group, {pos, size, anim, speed, startAt})\` — animation runs on SHOT-LOCAL time (starts at \`startAt\` seconds into the shot), never global timeline time.
 
 MOTION & CONTACT RULES (non-negotiable, this is what makes it look real):
+- CAUSE OF MOTION (nothing heavy moves without a visible cause): every heavy load that translates/rotates/rises must show WHAT moves it in the same frame — a hauling crew with a \`dynamicRope\` from the load/tow-bar to EACH worker's gripping hands (sag when slack, taut under \`strain\`), pushers with hands ON the load, a lever with hands on the bar, rowers gripping oar handles, a counterweight/engine whose drop/thrust drives the machine, or gravity on a falling/projectile body whose launch was shown. Drive it with \`haulCycle\`: crew moves/leans FIRST, load follows, load pauses between pulls (slips slightly on slopes). NEVER slide a stone/sledge/horse/ship/obelisk along with \`heavyEase\` alone, never row oars with no rowers, never swing a lever no one holds, never drop blocks from the sky (place them just above their slot as time-lapse assembly). If the cause cannot fit in frame, keep the load still and move the camera instead.
 - NEVER move an object in a straight line (\`TK.lerp\` on x/y/z) past, over, or through another object. First list the colliders in its path as \`{x, z, top, radius}\` (top = highest y of the obstacle, radius = its half-width) and move it with \`TK.motion.clearanceArc\` / \`moveClearanceArc\` with \`margin >= 0.25\` so it visibly clears ladders, walls, ramps, and people. If it is carried/hauled, rest it ON the surface with \`surfaceHeight\` instead of floating or clipping through steps.
 - Anything thrown, launched, or falling follows gravity: \`projectile\` / \`ballistic\` / \`dropOffset\` (accelerating fall, impact at contact). Never easeOut a falling object (it floats) and never easeInOut a throw/swing (it decelerates at release — use \`launchEase\` / \`easeIn\` so it is fastest at release).
 - Contact: an object's centre never goes below \`groundY + halfHeight\` (use \`clampToGround\`); stacked/landed objects stop AT their slot and settle (\`impactPulse\` squash), they do not sink through what is under them; build stacks bottom-layer-first. Rubble/debris lands, bounces once at most, and stops — no endless spinning or sliding.
@@ -2108,17 +2378,30 @@ const SHOWCASE_SCRIPTS = {
         const lever = TK.mesh.cyl(0.08, 0.1, 4.2, TK.mat.wood('#5c3317'), [-1.8, 0.7, 0], 10);
         lever.rotation.z = 1.25;
         group.add(block, lever);
-        group.add(TK.mesh.human('#f59e0b', 0.78).translateX(-2.8));
-        group.add(TK.mesh.human('#38bdf8', 0.78).translateX(2.4));
+        // Visible cause: one worker hangs on the lever end (grip pose,
+        // hands at the bar), another pushes the block face. Neither the
+        // lever nor the block moves on its own.
+        const leverWorker = TK.mesh.human('#f59e0b', 0.78);
+        leverWorker.position.set(-3.55, 0, 0.15);
+        leverWorker.rotation.y = Math.PI / 2; // face +x toward the lever/block
+        const pushWorker = TK.mesh.human('#38bdf8', 0.78);
+        pushWorker.position.set(1.78, 0, 0.55); // hands land on block face x=1.3
+        pushWorker.rotation.y = -Math.PI / 2; // face -x into the block face (x=1.3)
+        group.add(leverWorker, pushWorker);
         group.add(TK.ui.label("2,500 KG PER STONE", [0, 3.6, 0], "#facc15", "CARVED WITH COPPER TOOLS", 1.1));
         const blockShadow = TK.motion.groundShadow(block, { radius: 1.7, opacity: 0.4 });
         return (localT, p) => {
           // Lever the block up on one bottom edge: the pivot edge stays in
           // contact with the plinth at every tilt angle (no sinking/floating).
-          const tilt = Math.sin(p * Math.PI) * 0.16;
+          // Tilt is driven by the workers' heave (strain bell), not free easing.
+          const strain = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+          const tilt = strain * 0.16;
           block.rotation.z = -tilt;
           block.position.y = TK.motion.edgePivotY(1.3, 0.8, tilt, 0.0);
           lever.rotation.z = 1.25 + tilt * 1.4;
+          leverWorker.userData.grip(0.35 + 0.65 * strain, localT);
+          leverWorker.position.y = -0.10 * strain; // body weight pulls the bar down
+          pushWorker.userData.push(strain, 0, localT * 2);
           blockShadow.userData.update(0);
         };
       }
@@ -2130,32 +2413,110 @@ const SHOWCASE_SCRIPTS = {
       env: "desert",
       camera: { from: [-4.5, 2.8, 9.0], to: [3.5, 3.2, 8.0], lookAt: [0, 1.5, 0], fov: 40 },
       build(group, THREE, TK) {
-        group.add(TK.mesh.box(16, 0.25, 3.8, TK.mat.stone('#948268'), [0, 0.12, 0]));
-        const rig = new THREE.Group();
-        group.add(rig);
-        rig.add(TK.mesh.box(3.2, 0.22, 0.28, TK.mat.wood('#784421'), [0, 0.35, -0.75]));
-        rig.add(TK.mesh.box(3.2, 0.22, 0.28, TK.mat.wood('#784421'), [0, 0.35, 0.75]));
-        rig.add(TK.mesh.box(2.5, 1.6, 1.55, TK.mat.stone('#e5c07b'), [0, 1.35, 0]));
-        rig.add(TK.mesh.cyl(1.1, 1.3, 0.04, TK.mat.glass('#38bdf8', 0.55), [2.0, 0.26, 0], 24));
-        const workers = [];
+        // Sand causeway (top y=0.245). Everything rests ON it.
+        group.add(TK.mesh.box(16, 0.25, 3.8, TK.mat.sand('#c8a165'), [0, 0.12, 0]));
+        const START_X = -3.0, TRAVEL = 2.4;
+        // Wet-sand darkening IN FRONT of the runners (glossy dark patch the
+        // pourer keeps ahead of the sledge) + runner grooves left behind.
+        const wetPatch = TK.mesh.box(4.6, 0.03, 2.1, TK.mat.sand('#7d5c33', true), [0, 0.26, 0]);
+        group.add(wetPatch);
+        const tracks = [-0.75, 0.75].map(z => {
+          const tr = TK.mesh.box(1, 0.025, 0.20, TK.mat.sand('#8a6a3e', true), [START_X, 0.262, z]);
+          group.add(tr);
+          return tr;
+        });
+        // Sledge + stone (stone lashed down, runners on the sand).
+        const sledge = new THREE.Group();
+        group.add(sledge);
+        [-0.75, 0.75].forEach(z => sledge.add(TK.mesh.box(3.2, 0.22, 0.28, TK.mat.wood('#784421'), [0, 0.35, z])));
+        [-1.2, -0.4, 0.4, 1.2].forEach(x => sledge.add(TK.mesh.box(0.34, 0.10, 1.78, TK.mat.wood('#8b5a2b'), [x, 0.51, 0])));
+        const stone = TK.mesh.box(2.5, 1.6, 1.55, TK.mat.stone('#e5c07b'), [0, 1.36, 0]);
+        sledge.add(stone);
+        [-0.8, 0.8].forEach(x => {
+          sledge.add(TK.mesh.rope([x, 0.46, -0.92], [x, 2.18, -0.4], 0.032));
+          sledge.add(TK.mesh.rope([x, 2.18, -0.4], [x, 2.18, 0.4], 0.032));
+          sledge.add(TK.mesh.rope([x, 2.18, 0.4], [x, 0.46, 0.92], 0.032));
+        });
+        const towBar = TK.mesh.cyl(0.055, 0.055, 1.7, TK.mat.wood('#5c3317'), [1.68, 0.52, 0], 10);
+        towBar.rotation.x = Math.PI / 2;
+        sledge.add(towBar);
+        const sledgeShadow = TK.motion.contactShadow(1, 0.42, [START_X, 0.27, 0]);
+        sledgeShadow.scale.set(2.1, 1.15, 1);
+        group.add(sledgeShadow);
+        const dusts = [-0.75, 0.75].map(z => {
+          const d = TK.fx.dustBurst([START_X - 1.5, 0.30, z], 0.85, '#d9bd8a');
+          group.add(d);
+          return d;
+        });
+        // Hauling crew: 3 pairs, each worker has his OWN rope from the tow
+        // bar to his gripping hands (dynamic sag/tension per frame).
+        const workers = [], ropes = [];
         for (let i = 0; i < 6; i++) {
-          const w = TK.mesh.human('#f59e0b', 0.7);
-          w.position.set(2.3 + Math.floor(i / 2) * 1.1, 0.25, i % 2 === 0 ? -0.52 : 0.52);
-          w.rotation.y = Math.PI / 2;
-          rig.add(w);
-          workers.push(w);
+          const row = i % 2 === 0 ? -0.52 : 0.52;
+          const w = TK.mesh.human('#f59e0b', 0.68);
+          w.rotation.y = Math.PI / 2; // face +x, direction of travel
+          group.add(w);
+          const rope = TK.mesh.dynamicRope(12, 0.028);
+          group.add(rope);
+          workers.push({ w, row, off: 2.25 + Math.floor(i / 2) * 0.85 + (row > 0 ? 0.12 : 0) });
+          ropes.push(rope);
         }
-        rig.add(TK.ui.arrow3D([-2.1, 1.5, 0], [-0.4, 1.5, 0], "#22c55e"));
+        // Water pourer walking beside the front, jar tilted, stream onto
+        // the sand ahead of the runners: the cause of the wet patch.
+        const pourer = TK.mesh.human('#38bdf8', 0.68);
+        pourer.rotation.y = Math.PI / 2;
+        group.add(pourer);
+        const jar = new THREE.Group();
+        const jarBody = TK.mesh.sphere(0.17, TK.mat.solid('#9a3412', 0.65), [0, 0, 0], 14);
+        jarBody.scale.set(1, 1.15, 1);
+        jar.add(jarBody);
+        jar.add(TK.mesh.cyl(0.07, 0.10, 0.16, TK.mat.solid('#7c2d12', 0.65), [0, 0.22, 0], 10));
+        jar.rotation.z = -0.85; // tilted toward +x (pouring forward)
+        group.add(jar);
+        const stream = TK.mesh.dynamicRope(6, 0.022, TK.mat.water('#38bdf8'));
+        group.add(stream);
+        const splash = TK.mesh.cyl(0.34, 0.42, 0.03, TK.mat.water('#2b7ea6'), [0, 0.275, 0], 20);
+        group.add(splash);
         group.add(TK.ui.label("WET SAND = -50% FRICTION", [0, 3.7, 0], "#38bdf8", "WOODEN SLEDGE HAULING"));
         return (localT, p) => {
-          // Heavy-load timing (slow breakaway, long braking). Worker gait
-          // phase is driven by DISTANCE travelled / stride speed, so feet
-          // stay planted even while the haul accelerates and brakes.
-          rig.position.x = TK.lerp(-2.2, 1.1, TK.motion.heavyEase(p));
-          rig.position.y = Math.abs(Math.sin(localT * 7)) * 0.015;
-          const travelled = rig.position.x + 2.2;
-          const gaitT = travelled / TK.motion.strideSpeed(0.7, 7);
-          workers.forEach((w, i) => w.userData.walk(gaitT + i * 0.3, 7));
+          // CAUSE OF MOTION: crew steps/leans first (ropes taut), sledge
+          // breaks away after, then both hold. Load is flat between pulls.
+          const haul = TK.motion.haulCycle(p, 4);
+          const sledgeX = START_X + TRAVEL * haul.load;
+          const crewTravel = TRAVEL * haul.crew;
+          sledge.position.set(sledgeX, 0, 0);
+          sledge.rotation.z = -0.010 * haul.strain; // nose dips under rope load
+          stone.position.x = -0.035 * haul.strain; // inertia lag in the lashings
+          stone.rotation.x = 0.012 * Math.sin(haul.phase * Math.PI * 2) * haul.strain;
+          sledgeShadow.position.x = sledgeX;
+          wetPatch.position.x = sledgeX + 2.6;
+          const travelled = Math.max(0.001, TRAVEL * haul.load);
+          tracks.forEach(tr => { tr.scale.x = travelled; tr.position.x = START_X - 1.6 + travelled / 2; });
+          const gaitPhase = (crewTravel / TK.motion.strideSpeed(0.68, 7)) * 7;
+          workers.forEach((wk, i) => {
+            const wx = START_X + crewTravel + wk.off;
+            wk.w.position.set(wx, 0.245, wk.row);
+            wk.w.userData.pull(haul.strain, haul.stepping, gaitPhase + i * 0.35);
+            // Rope: tow bar -> gripping hands (chest height, ahead of body,
+            // offset outboard so it passes the shoulder, not the torso).
+            ropes[i].userData.update(
+              [sledgeX + 1.68, 0.52, wk.row],
+              [wx + 0.38, 0.97, wk.row + Math.sign(wk.row) * 0.10],
+              { tension: 0.22 + 0.78 * haul.strain, sway: 0.05 }
+            );
+          });
+          // Pourer keeps station beside the sledge front; feet step only
+          // while the sledge actually moves (gait from load distance).
+          const px = sledgeX + 2.05;
+          pourer.position.set(px, 0.245, 1.32);
+          pourer.userData.push(0.45, haul.loadMoving, (TRAVEL * haul.load / TK.motion.strideSpeed(0.68, 7)) * 7);
+          jar.position.set(px + 0.42, 0.92, 1.22);
+          stream.userData.update([px + 0.62, 0.88, 1.16], [px + 0.95, 0.28, 0.72], { tension: 0.92, sagScale: 0.35 });
+          splash.position.set(px + 0.95, 0.275, 0.72);
+          dusts.forEach((d, i) => {
+            d.position.x = sledgeX - 1.55;
+            d.userData.update(haul.loadMoving > 0.03 ? (haul.phase - 0.36) / 0.48 * 0.85 : -1);
+          });
         };
       }
     },
@@ -2167,27 +2528,76 @@ const SHOWCASE_SCRIPTS = {
       camera: { from: [-7, 4.8, 12], to: [4, 5.8, 11], lookAt: [0, 2.2, 0], fov: 42 },
       build(group, THREE, TK) {
         group.add(TK.mesh.stairs(2.2, 3.8, 6.5, 10, TK.mat.stone('#c29b61'), [0, 0, 0]).rotateY(Math.PI / 2));
-        const stone = TK.mesh.box(1.1, 0.75, 0.9, TK.mat.stone('#facc15'), [-2.5, 0.8, 0]);
-        group.add(stone);
-        const stoneShadow = TK.motion.groundShadow(stone, { radius: 0.85, opacity: 0.42 });
-        group.add(TK.ui.arrow3D([-2.5, 1.4, 1.2], [2.4, 4.2, 1.2], "#facc15"));
-        group.add(TK.ui.label("INCLINED RAMP SYSTEM", [0, 5.2, 0], "#facc15", "7 DEGREE SLOPE GRADE"));
-        // Stair surface profile (10 steps over x in [-3.25, 3.25], top 3.8).
-        // The stone rests ON the highest step under its footprint at every
-        // x, so it can never pass through the ramp/stairs.
-        const rampProfile = (x) => {
-          const u = TK.clamp((x + 3.25) / 6.5, 0, 0.999);
-          return (Math.floor(u * 10) + 1) * 0.38;
-        };
+        // Smooth earthen ramp surface over the steps: stone, sledge and
+        // crew feet all rest on THIS plane (no step-edge popping/clipping).
+        const SLOPE = Math.atan2(3.8, 6.5);
+        const rampY = (x) => (x + 3.25) * (3.8 / 6.5) + 0.10;
+        const rampSlab = TK.mesh.box(7.6, 0.18, 2.3, TK.mat.sand('#b98f55'), [0, 1.92, 0]);
+        rampSlab.rotation.z = SLOPE;
+        group.add(rampSlab);
+        const START_X = -2.7, TRAVEL = 2.9;
+        // Stone on a wooden sledge, lashed, runners on the ramp.
+        const sledge = new THREE.Group();
+        group.add(sledge);
+        [-0.5, 0.5].forEach(z => sledge.add(TK.mesh.box(1.7, 0.14, 0.2, TK.mat.wood('#784421'), [0, 0.07, z])));
+        [-0.55, 0.55].forEach(x => sledge.add(TK.mesh.box(0.26, 0.09, 1.2, TK.mat.wood('#8b5a2b'), [x, 0.18, 0])));
+        const stone = TK.mesh.box(1.1, 0.75, 0.9, TK.mat.stone('#e5c07b'), [0, 0.60, 0]);
+        sledge.add(stone);
+        sledge.add(TK.mesh.rope([-0.55, 0.22, -0.58], [0, 1.0, 0], 0.03));
+        sledge.add(TK.mesh.rope([-0.55, 0.22, 0.58], [0, 1.0, 0], 0.03));
+        const towBar = TK.mesh.cyl(0.045, 0.045, 1.15, TK.mat.wood('#5c3317'), [0.92, 0.24, 0], 10);
+        towBar.rotation.x = Math.PI / 2;
+        sledge.add(towBar);
+        // Runner grooves up the ramp behind the sledge.
+        const tracks = [-0.5, 0.5].map(z => {
+          const geo = new THREE.BoxGeometry(1, 0.025, 0.16);
+          geo.translate(0.5, 0, 0);
+          const tr = new THREE.Mesh(geo, TK.mat.sand('#8a6a3e', true));
+          tr.position.set(START_X - 0.85, rampY(START_X - 0.85) + 0.02, z);
+          tr.rotation.z = SLOPE;
+          group.add(tr);
+          return tr;
+        });
+        const dust = TK.fx.dustBurst([START_X - 0.9, rampY(START_X) + 0.1, 0], 0.9, '#d9bd8a');
+        group.add(dust);
+        // Hauling crew upslope of the stone, one rope each to the tow bar.
+        const workers = [], ropes = [];
+        for (let i = 0; i < 4; i++) {
+          const row = i % 2 === 0 ? -0.48 : 0.48;
+          const w = TK.mesh.human('#f59e0b', 0.66);
+          w.rotation.y = Math.PI / 2;
+          group.add(w);
+          const rope = TK.mesh.dynamicRope(12, 0.028);
+          group.add(rope);
+          workers.push({ w, row, off: 1.75 + Math.floor(i / 2) * 0.85 });
+          ropes.push(rope);
+        }
+        group.add(TK.ui.label("INCLINED RAMP SYSTEM", [0, 5.4, 0], "#facc15", "CREWS HAULING ON ROPES"));
         return (localT, p) => {
-          const x = TK.lerp(-2.6, 2.4, TK.motion.heavyEase(p));
-          const surfaceY = TK.motion.surfaceHeight(rampProfile, x, 0.55);
-          const pitch = TK.motion.slopePitch(rampProfile, x, 0.55, 0.22);
-          stone.rotation.z = pitch;
-          // Centre height for a tilted box bridging steps: underside stays
-          // in contact, corners never dip through the step below.
-          stone.position.set(x, surfaceY + 0.375 * Math.cos(pitch) + 0.55 * Math.abs(Math.sin(pitch)) * 0.55, 0);
-          stoneShadow.userData.update(surfaceY);
+          // Stone moves ONLY in the pull window; between pulls it holds,
+          // slips back a little on the slope, then the crew recovers it.
+          const haul = TK.motion.haulCycle(p, 4, { slip: 0.16 });
+          const sx = START_X + TRAVEL * haul.load;
+          sledge.position.set(sx, rampY(sx), 0);
+          sledge.rotation.z = SLOPE - 0.014 * haul.strain;
+          stone.rotation.x = 0.022 * Math.sin(haul.phase * Math.PI * 2) * haul.strain; // weight shift
+          stone.position.x = -0.03 * haul.strain;
+          const crewTravel = TRAVEL * haul.crew;
+          const gaitPhase = (crewTravel / TK.motion.strideSpeed(0.66, 7)) * 7;
+          workers.forEach((wk, i) => {
+            const wx = START_X + crewTravel + wk.off;
+            wk.w.position.set(wx, rampY(wx), wk.row);
+            wk.w.userData.pull(Math.min(1, 0.25 + haul.strain), haul.stepping, gaitPhase + i * 0.4);
+            ropes[i].userData.update(
+              [sx + 0.92 * Math.cos(SLOPE), rampY(sx) + 0.92 * Math.sin(SLOPE) + 0.24, wk.row],
+              [wx + 0.37, rampY(wx) + 0.70, wk.row + Math.sign(wk.row) * 0.09],
+              { tension: 0.30 + 0.70 * haul.strain, sway: 0.04 }
+            );
+          });
+          const travelledSlope = Math.max(0.001, (TRAVEL * haul.load) / Math.cos(SLOPE));
+          tracks.forEach(tr => { tr.scale.x = travelledSlope; });
+          dust.position.set(sx - 0.95, rampY(sx - 0.95) + 0.12, 0);
+          dust.userData.update(haul.loadMoving > 0.03 ? (haul.phase - 0.36) / 0.48 * 0.8 : -1);
         };
       }
     },
@@ -2273,16 +2683,37 @@ const SHOWCASE_SCRIPTS = {
         const horse = TK.prefab.trojanHorse({ xray: false });
         group.add(horse);
         const guard = TK.mesh.human('#ef4444', 0.65, true);
-        guard.position.set(2.9, 0, 1.9);
+        guard.position.set(2.9, 0, 2.1);
         group.add(guard);
+        // Visible cause: Trojan crew hauling the horse in on ropes.
+        // The horse rolls only in the pull window (haulCycle.load).
+        const crew = [], ropes = [];
+        for (let i = 0; i < 4; i++) {
+          const row = i % 2 === 0 ? -0.75 : 0.75;
+          const w = TK.mesh.human('#f59e0b', 0.64);
+          w.rotation.y = Math.PI / 2;
+          group.add(w);
+          const rope = TK.mesh.dynamicRope(12, 0.03);
+          group.add(rope);
+          crew.push({ w, row, off: 3.35 + Math.floor(i / 2) * 0.85 });
+          ropes.push(rope);
+        }
         group.add(TK.ui.dimensionLine([-3.2, 0.1, 2.0], [-3.2, 5.9, 2.0], "10.5M TALL", "#facc15"));
         return (localT, p) => {
-          // Multi-ton timber: slow breakaway, long braking (heavyEase),
-          // wheels/bob/tail driven by distance travelled.
-          const x = TK.lerp(-1.1, 0.4, TK.motion.heavyEase(p));
+          const haul = TK.motion.haulCycle(p, 3);
+          const x = TK.lerp(-1.8, -0.5, haul.load);
           horse.position.x = x;
-          horse.userData.animateRoll(x + 1.1);
+          horse.userData.animateRoll(x + 1.8);
           guard.userData.idle(localT);
+          const crewTravel = 1.3 * haul.crew;
+          const gaitPhase = (crewTravel / TK.motion.strideSpeed(0.64, 7)) * 7;
+          crew.forEach((c, i) => {
+            const wx = -1.8 + crewTravel + c.off;
+            c.w.position.set(wx, 0, c.row);
+            c.w.userData.pull(haul.strain, haul.stepping, gaitPhase + i * 0.4);
+            ropes[i].userData.update([x + 2.32, 0.72, c.row], [wx + 0.36, 0.67, c.row + Math.sign(c.row) * 0.09],
+              { tension: 0.22 + 0.78 * haul.strain, sway: 0.05 });
+          });
         };
       }
     },
@@ -2296,7 +2727,7 @@ const SHOWCASE_SCRIPTS = {
         const horse = TK.prefab.trojanHorse({ xray: true });
         group.add(horse);
         group.add(TK.ui.label("30 GREEK WARRIORS", [0, 5.6, 0], "#ef4444", "HIDDEN IN HOLLOW BELLY", 1.0));
-        return () => {};
+        return (localT) => { horse.userData.idleCrew(localT); };
       }
     },
     {
@@ -2318,15 +2749,17 @@ const SHOWCASE_SCRIPTS = {
         group.add(TK.ui.label("MIDNIGHT AMBUSH", [0, 5.8, 0], "#f97316", "GATES UNLOCKED FROM INSIDE"));
         return (localT, p) => {
           fire1.userData.update(localT); fire2.userData.update(localT); crowd.userData.walk(localT);
-          // Slide down the rope (accelerating), land, walk clear at
-          // stride-matched speed facing travel direction (+z).
+          // Slide down the rope gripping it (facing the horse, hands up
+          // on the line), land, turn, then walk clear at stride speed.
           const slide = TK.clamp((p - 0.12) / 0.34);
-          const walkP = TK.clamp((p - 0.5) / 0.42);
+          const turnP = TK.clamp((p - 0.48) / 0.10);
+          const walkP = TK.clamp((p - 0.58) / 0.36);
           const dist = walkP * 0.55;
           climber.position.set(-0.15, (1 - TK.easeIn(slide, 1.7)) * 2.35, 1.78 + dist);
-          climber.rotation.y = 0;
+          climber.rotation.y = Math.PI * (1 - turnP);
           if (walkP > 0) climber.userData.walk(dist / TK.motion.strideSpeed(0.6, 6), 6);
-          else climber.userData.idle(localT);
+          else if (turnP > 0) climber.userData.idle(localT);
+          else climber.userData.grip(1, localT);
         };
       }
     }
@@ -2346,12 +2779,22 @@ const SHOWCASE_SCRIPTS = {
         const treb = TK.prefab.trebuchet();
         group.add(treb);
         const engineer = TK.mesh.human('#38bdf8', 0.7);
-        engineer.position.set(2.9, 0, 1.5);
+        engineer.position.set(3.1, 0, 1.5);
+        engineer.rotation.y = Math.PI / 2; // hauling the trigger rope toward +x
         group.add(engineer);
+        const triggerRope = TK.mesh.dynamicRope(10, 0.026);
+        group.add(triggerRope);
         group.add(TK.mesh.rock(0.42, '#7d7264', [-3.4, 0.2, 1.9]));
         group.add(TK.mesh.rock(0.3, '#8d8172', [-2.9, 0.14, 2.3]));
         group.add(TK.ui.label("6,000 KG COUNTERWEIGHT", [1.5, 5.7, 0], "#facc15", "5:1 LEVERAGE RATIO", 1.0));
-        return (localT, p) => { treb.userData.animateSwing(p); engineer.userData.idle(localT); };
+        return (localT, p) => {
+          treb.userData.animateSwing(p);
+          // Engineer heaves the trigger rope; the swing (starts p=0.28)
+          // is the counterweight's gravity, released by this pull.
+          const strain = p < 0.30 ? Math.sin(TK.clamp(p / 0.30) * Math.PI * 0.5) : Math.max(0.15, 1 - (p - 0.30) * 3);
+          engineer.userData.pull(strain, 0, localT * 2);
+          triggerRope.userData.update([1.9, 0.55, 1.15], [3.48, 0.72, 1.42], { tension: 0.25 + 0.75 * strain });
+        };
       }
     },
     {
@@ -2515,8 +2958,8 @@ sunLight.shadow.camera.left = -d;
 sunLight.shadow.camera.right = d;
 sunLight.shadow.camera.top = d;
 sunLight.shadow.camera.bottom = -d;
-sunLight.shadow.bias = -0.00018;
-sunLight.shadow.normalBias = 0.016; // enough vs acne, small enough to keep contact (no peter-panning)
+sunLight.shadow.bias = -0.00012;
+sunLight.shadow.normalBias = 0.012; // enough vs acne, small enough to keep contact (no peter-panning)
 threeScene.add(sunLight);
 threeScene.add(sunLight.target);
 
@@ -2769,6 +3212,7 @@ const ENV_PRESETS = {
 };
 
 let _lastEnvName = null;
+let _lastOceanKey = null;
 function applyEnvPreset(envName, t) {
   const preset = ENV_PRESETS[envName] || ENV_PRESETS.desert;
   const envChanged = envName !== _lastEnvName;
@@ -2809,13 +3253,18 @@ function applyEnvPreset(envName, t) {
       terrainMat.normalMap = isOcean ? waterTex.userData.normalMap : groundTex.userData.normalMap;
       terrainMat.normalScale.set(isOcean ? 0.65 : 0.5, isOcean ? 0.65 : 0.5);
       terrainMat.roughnessMap = isOcean ? waterTex.userData.roughnessMap : groundTex.userData.roughnessMap;
-      terrainMat.roughness = isOcean ? 0.16 : 0.94;
-      terrainMat.metalness = isOcean ? 0.05 : 0.0;
+      terrainMat.roughness = isOcean ? 0.20 : 0.97;
+      terrainMat.metalness = 0.0; // water/sand are dielectrics, never metallic
       terrainMat.envMapIntensity = isOcean ? 1.15 : 0.35;
       terrainMat.needsUpdate = true;
     }
   }
   if (!preset.grid && envName === 'ocean') {
+    const oceanKey = Math.floor(t * 15);
+    if (oceanKey === _lastOceanKey && !envChanged) {
+      // same quantized wave step: terrain/normals/scroll already correct
+    } else {
+    _lastOceanKey = oceanKey;
     for (let i = 0; i < terrainPosAttr.count; i++) {
       const x = terrainPosAttr.getX(i), z = terrainPosAttr.getZ(i);
       const dist = Math.hypot(x, z);
@@ -2829,6 +3278,7 @@ function applyEnvPreset(envName, t) {
     waterTex.offset.set(off, off2);
     waterTex.userData.normalMap.offset.set(off, off2);
     waterTex.userData.roughnessMap.offset.set(-off2, off);
+    }
   } else if (!preset.grid && envChanged) {
     // Static terrain: write heights once per env change, not every frame.
     for (let i = 0; i < terrainPosAttr.count; i++) terrainPosAttr.setY(i, baseTerrainY[i]);
@@ -2933,6 +3383,7 @@ function buildTimelineAndMeshes(proj) {
   });
 
   totalDuration = cursor;
+  _lastVisibleIdx = -1;
   seekBar.max = totalDuration.toFixed(2);
 }
 
@@ -2961,6 +3412,8 @@ function updatePreviewAspect() {
   renderPreview();
 }
 
+let _gradCache = { key: '', sky: null, glow: null, vig: null };
+let _lastVisibleIdx = -1;
 function renderFrameAtTime(t, targetCanvas, targetCtx) {
   if (!project || !timeline.length) return 0;
 
@@ -2971,22 +3424,32 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
   const p = TK.clamp(localT / active.duration, 0, 1);
 
   const preset = applyEnvPreset(active.env || 'desert', clampedT);
-  const grad = targetCtx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, preset.skyTop);
-  grad.addColorStop(0.55, preset.skyMid || preset.skyTop);
-  grad.addColorStop(0.82, preset.skyBot);
-  grad.addColorStop(1, preset.skyBot);
-  targetCtx.fillStyle = grad;
+  const gradKey = W + 'x' + H + ':' + preset.skyTop + preset.skyMid + preset.skyBot;
+  if (_gradCache.key !== gradKey) {
+    const grad = targetCtx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, preset.skyTop);
+    grad.addColorStop(0.55, preset.skyMid || preset.skyTop);
+    grad.addColorStop(0.82, preset.skyBot);
+    grad.addColorStop(1, preset.skyBot);
+    // Horizon glow behind the subject: separates silhouettes from the sky
+    // and matches the fog colour so terrain melts into the backdrop.
+    const glow = targetCtx.createRadialGradient(W * 0.5, H * 0.62, 10, W * 0.5, H * 0.62, W * 0.85);
+    glow.addColorStop(0, 'rgba(255,236,200,0.20)');
+    glow.addColorStop(1, 'rgba(255,236,200,0)');
+    const vig = targetCtx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, Math.max(W, H) * 0.72);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.38)');
+    _gradCache = { key: gradKey, sky: grad, glow, vig };
+  }
+  targetCtx.fillStyle = _gradCache.sky;
   targetCtx.fillRect(0, 0, W, H);
-  // Horizon glow behind the subject: separates silhouettes from the sky
-  // and matches the fog colour so terrain melts into the backdrop.
-  const glow = targetCtx.createRadialGradient(W * 0.5, H * 0.62, 10, W * 0.5, H * 0.62, W * 0.85);
-  glow.addColorStop(0, 'rgba(255,236,200,0.20)');
-  glow.addColorStop(1, 'rgba(255,236,200,0)');
-  targetCtx.fillStyle = glow;
+  targetCtx.fillStyle = _gradCache.glow;
   targetCtx.fillRect(0, 0, W, H);
 
-  timeline.forEach((s, i) => { s.group.visible = (i === active.index); });
+  if (_lastVisibleIdx !== active.index) {
+    _lastVisibleIdx = active.index;
+    timeline.forEach((s, i) => { s.group.visible = (i === active.index); });
+  }
   shotLocalTime = localT;
   shotLocalGroup = active.group;
   if (typeof active.updateFn === 'function') {
@@ -3013,9 +3476,12 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
     }
   }
 
-  camera.fov = camSpec.fov || 42;
-  camera.aspect = W / H;
-  camera.updateProjectionMatrix();
+  const newFov = camSpec.fov || 42, newAspect = W / H;
+  if (camera.fov !== newFov || camera.aspect !== newAspect) {
+    camera.fov = newFov;
+    camera.aspect = newAspect;
+    camera.updateProjectionMatrix();
+  }
   if (webglCanvas.width !== W || webglCanvas.height !== H) {
     renderer.setSize(W, H, false);
   }
@@ -3026,10 +3492,7 @@ function renderFrameAtTime(t, targetCanvas, targetCtx) {
   renderer.render(threeScene, camera);
   targetCtx.drawImage(webglCanvas, 0, 0, W, H);
 
-  const vig = targetCtx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, Math.max(W, H) * 0.72);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.38)');
-  targetCtx.fillStyle = vig;
+  targetCtx.fillStyle = _gradCache.vig;
   targetCtx.fillRect(0, 0, W, H);
 
   if (localT < 0.14) {
@@ -3055,6 +3518,7 @@ function applyCaptionDefaults() {
   if (optHighlight) optHighlight.value = '#facc15'; // yellow current word
 }
 
+const _captionMeasureCache = new Map();
 function drawCaptions(ctx, wordTimings, t, W, H) {
   // 2-3 words at a time in every aspect (16:9 used to show 4).
   const chunkSize = 3;
@@ -3088,18 +3552,27 @@ function drawCaptions(ctx, wordTimings, t, W, H) {
   let fontSize = Math.round(baseUnit * (style === 'clean' ? 0.055 : 0.08));
 
   ctx.save();
-  ctx.font = `900 ${fontSize}px ${fontFamily}`;
-  let spaceW = ctx.measureText(' ').width;
-  let widths = wordsText.map(txt => ctx.measureText(txt).width);
-  let totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, chunk.length - 1);
-
-  if (totalW > maxSafeWidth) {
-    fontSize = Math.max(Math.round(baseUnit * 0.034), Math.floor(fontSize * (maxSafeWidth / totalW)));
+  const measureKey = style + '|' + W + '|' + fontSize + '|' + wordsText.join(' ');
+  let measured = _captionMeasureCache.get(measureKey);
+  if (!measured) {
     ctx.font = `900 ${fontSize}px ${fontFamily}`;
-    spaceW = ctx.measureText(' ').width;
-    widths = wordsText.map(txt => ctx.measureText(txt).width);
-    totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, chunk.length - 1);
+    let spaceW = ctx.measureText(' ').width;
+    let widths = wordsText.map(txt => ctx.measureText(txt).width);
+    let totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, chunk.length - 1);
+    if (totalW > maxSafeWidth) {
+      fontSize = Math.max(Math.round(baseUnit * 0.034), Math.floor(fontSize * (maxSafeWidth / totalW)));
+      ctx.font = `900 ${fontSize}px ${fontFamily}`;
+      spaceW = ctx.measureText(' ').width;
+      widths = wordsText.map(txt => ctx.measureText(txt).width);
+      totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, chunk.length - 1);
+    }
+    measured = { fontSize, spaceW, widths, totalW };
+    if (_captionMeasureCache.size > 96) _captionMeasureCache.clear();
+    _captionMeasureCache.set(measureKey, measured);
   }
+  fontSize = measured.fontSize;
+  const spaceW = measured.spaceW, widths = measured.widths, totalW = measured.totalW;
+  ctx.font = `900 ${fontSize}px ${fontFamily}`;
 
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';

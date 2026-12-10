@@ -10,7 +10,7 @@
     .promo-bar { background: linear-gradient(90deg, #4f46e5, #9333ea); color: #fff; text-align: center; padding: 10px 16px; font-size: 13.5px; font-weight: 600; }
     .billing-bar { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 22px 0 32px; flex-wrap: wrap; }
     .switch-pill { background: #141928; border: 1px solid var(--border); padding: 5px; border-radius: 999px; display: inline-flex; gap: 6px; }
-    .switch-pill button { background: transparent; color: var(--muted); border: none; padding: 7px 16px; border-radius: 999px; font-weight: 600; cursor: pointer; }
+    .switch-pill button { background: transparent; color: var(--muted); border: none; padding: 7px 16px; border-radius: 999px; font-weight: 600; cursor: pointer; min-height: 44px; font-family: inherit; }
     .switch-pill button.active { background: var(--primary); color: #fff; }
     .price-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 22px; margin-bottom: 48px; }
     .price-card { background: var(--card); border: 1.5px solid var(--border); border-radius: 18px; padding: 26px; display: flex; flex-direction: column; position: relative; }
@@ -27,7 +27,7 @@
 </head>
 <body>
   <div class="promo-bar" id="promoBanner">
-    🎉 Creator Promo: Toggle code <strong>TOONFORGE</strong> below for up to <strong data-promo-max>79.17% OFF</strong> your first month — or use <a href="./index.html#studio" style="text-decoration:underline;">Toon Studio 3D</a> 100% Free forever!
+    Use code <strong>TOONFORGE</strong> for up to <strong data-promo-max>79.17% OFF</strong> your first month. Or <a href="./index.html#studio" style="text-decoration:underline;">try the studio free</a>.
   </div>
 
   <nav class="navbar">
@@ -37,22 +37,22 @@
         <span>Toon<strong>Forge</strong></span>
       </a>
       <div class="nav-links">
-        <a href="./index.html#studio">Toon Studio 3D (Free)</a>
+        <a href="./index.html#studio">Studio</a>
         <a href="./templates.html">Templates</a>
         <a href="./pricing.html" style="color:#facc15;font-weight:600;">Pricing</a>
         <a href="#affiliates">Affiliates</a>
         <a href="#legal">Refund Policy</a>
       </div>
-      <a href="./index.html#studio" class="btn btn-primary btn-sm">Try Free Studio</a>
+      <a href="./index.html#studio" class="btn btn-primary btn-sm">Try it free</a>
     </div>
   </nav>
 
   <header class="hero" style="padding: 44px 0 10px;">
     <div class="container hero-inner">
-      <div class="pill">14 AI Models • 22 Languages • Commercial Rights Included</div>
-      <h1>Choose Your <span class="gradient-text">Creator Plan</span></h1>
+      <div class="pill">Simple plans. Cancel anytime.</div>
+      <h1>Pick your <span class="gradient-text">plan</span></h1>
       <p class="hero-sub">
-        Every plan includes all 14 AI video &amp; voice models, commercial usage rights, YouTube &amp; TikTok Autopilot, and full-quality 1080p downloads.
+        Every plan includes all templates, full-quality downloads, and the right to use your videos anywhere.
       </p>
 
       <div class="billing-bar">
@@ -62,7 +62,7 @@
         </div>
         <label class="control" style="padding:7px 14px;border-radius:999px;cursor:pointer;">
           <input id="promoToggle" type="checkbox" style="margin-right:8px;" />
-          <span>Apply first-month promo code (<strong data-coupon>TOONFORGE</strong>)</span>
+          <span>Use code <strong data-coupon>TOONFORGE</strong> (first month)</span>
         </label>
       </div>
     </div>
@@ -73,7 +73,7 @@
       <!-- STARTER -->
       <div class="price-card">
         <h3>Starter</h3>
-        <p class="hint" style="margin:0;">For creators testing the waters.</p>
+        <p class="hint" style="margin:0;">Just starting out.</p>
         <div class="price-num" data-plan="starter">$4.00<span>/mo</span></div>
         <p class="price-note" data-plan-note="starter"><strong>$0.99 first month</strong> with TOONFORGE — 75.25% off</p>
         <div class="tag" style="align-self:flex-start;">3,000 fresh credits / 30 days</div>
@@ -84,14 +84,14 @@
           <li>Full 1080p commercial rights</li>
           <li>Automatic credit refund if a step fails</li>
         </ul>
-        <a href="./templates.html" class="btn btn-ghost" style="width:100%;">Start With Starter</a>
+        <a href="./templates.html" class="btn btn-ghost" style="width:100%;">Start with Starter</a>
       </div>
 
       <!-- CREATOR -->
       <div class="price-card popular">
         <div class="pop-tag">MOST POPULAR</div>
         <h3>Creator</h3>
-        <p class="hint" style="margin:0;">For channels posting daily Shorts &amp; Reels.</p>
+        <p class="hint" style="margin:0;">Posting every day.</p>
         <div class="price-num" data-plan="creator">$6.00<span>/mo</span></div>
         <p class="price-note" data-plan-note="creator"><strong>$1.25 first month</strong> with TOONFORGE — 79.17% off</p>
         <div class="tag" style="align-self:flex-start;color:#facc15;border-color:#facc15;">6,000 fresh credits / 30 days</div>
@@ -102,13 +102,13 @@
           <li>Claude MCP Mobile Connector included</li>
           <li>Credit boost packs never expire</li>
         </ul>
-        <a href="./templates.html" class="btn btn-accent" style="width:100%;">Choose Creator Plan</a>
+        <a href="./templates.html" class="btn btn-accent" style="width:100%;">Start with Creator</a>
       </div>
 
       <!-- PRO -->
       <div class="price-card">
         <h3>Pro</h3>
-        <p class="hint" style="margin:0;">For multi-channel faceless agencies.</p>
+        <p class="hint" style="margin:0;">Running many channels.</p>
         <div class="price-num" data-plan="pro">$13.00<span>/mo</span></div>
         <p class="price-note" data-plan-note="pro"><strong>$3.25 first month</strong> with TOONFORGE — 75.00% off</p>
         <div class="tag" style="align-self:flex-start;">10,000 fresh credits / 30 days</div>
@@ -119,14 +119,14 @@
           <li>Full Claude MCP &amp; API automation access</li>
           <li>Credit boost packs never expire</li>
         </ul>
-        <a href="./templates.html" class="btn btn-primary" style="width:100%;">Go Pro</a>
+        <a href="./templates.html" class="btn btn-primary" style="width:100%;">Start with Pro</a>
       </div>
     </div>
 
     <!-- CLAUDE MCP & AUTOPILOT -->
     <section class="card" style="margin-bottom:36px;">
       <div class="card-head" style="flex-wrap:wrap;">
-        <h2><span class="step-badge">⚡</span> Control Your Studio From Claude on Your Phone (MCP)</h2>
+        <h2><span class="step-badge">⚡</span> Make videos from Claude on your phone</h2>
         <span class="tag">Works on iOS, Android &amp; Desktop</span>
       </div>
       <p class="hint">
@@ -137,22 +137,22 @@
     <!-- AFFILIATES -->
     <section id="affiliates" class="card" style="margin-bottom:36px;">
       <div class="card-head" style="flex-wrap:wrap;">
-        <h2><span class="step-badge">★</span> Creator Affiliate Program — Give a First-Month Discount, Earn 30% Recurring</h2>
+        <h2><span class="step-badge">★</span> Share ToonForge, earn 30%</h2>
         <span class="tag">Instant Referral Link</span>
       </div>
       <p class="hint">
-        Share your custom referral link with your audience. When they visit your link, the <strong>first-month promo price</strong> (up to <span data-promo-max>79.17% off</span>, depending on plan) is applied automatically, and you earn 30% recurring commission on every subscription.
+        Share your link. They get the <strong>first-month discount</strong> (up to <span data-promo-max>79.17% off</span>). You earn 30% of every payment they make.
       </p>
       <div class="topic-row" style="margin-bottom:0;">
-        <input id="affCodeInput" type="text" placeholder="Type your creator handle (e.g. TOONFORGE)" />
-        <button id="genAffBtn" class="btn btn-primary">Copy Referral Link</button>
+        <input id="affCodeInput" type="text" placeholder="Your name for the link" />
+        <button id="genAffBtn" class="btn btn-primary">Copy my link</button>
       </div>
       <div id="affStatus" class="status"></div>
     </section>
 
     <!-- REFUND & LEGAL GUARANTEE -->
     <section id="legal" class="section-block" style="padding-top:10px;">
-      <h2 class="section-title">Refund Policy &amp; Credit Guarantee</h2>
+      <h2 class="section-title">Refunds, made simple</h2>
       <div class="steps-grid">
         <div class="card info-card">
           <div class="info-num">AUTOMATIC PROTECTION</div>
